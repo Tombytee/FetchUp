@@ -31,12 +31,31 @@ jobs:
         with:
           workspaces: src-tauri
 
-      - name: Set version from run number
+      # major.minor comes from tauri.conf.json; the patch number is automatic.
+      # Creating the tag up front reserves it, so parallel pushes can't collide.
+      - name: Reserve release version
         run: |
-          VERSION="0.1.${{ github.run_number }}"
-          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
-          echo "{\"version\":\"$VERSION\"}" > ci.conf.json
+          BASE=$(node -p "require('./src-tauri/tauri.conf.json').version.split('.').slice(0,2).join('.')")
+          REFS=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$BASE." \
+            --jq '.[] | .object.sha + " " + (.ref | ltrimstr("refs/tags/"))')
+          # A re-run of the same commit keeps its version.
+          TAG=$(echo "$REFS" | awk -v sha="$GITHUB_SHA" '$1 == sha { print $2 }' | sort -V | tail -n1)
+          if [ -z "$TAG" ]; then
+            LAST=$(echo "$REFS" | awk '{ print $2 }' | sed "s/^v$BASE\.//" | grep -E '^[0-9]+$' | sort -n | tail -n1 || true)
+            PATCH=$(( ${LAST:--1} + 1 ))
+            for _ in 1 2 3 4 5; do
+              if gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$BASE.$PATCH" -f sha="$GITHUB_SHA" >/dev/null; then
+                TAG="v$BASE.$PATCH"
+                echo "RESERVED=true" >> "$GITHUB_ENV"
+                break
+              fi
+              PATCH=$((PATCH + 1))
+            done
+          fi
+          [ -n "$TAG" ] || { echo "Could not reserve a release tag"; exit 1; }
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+          echo "{\"version\":\"${TAG#v}\"}" > ci.conf.json
 
       - run: npm ci
 
@@ -70,7 +89,16 @@ jobs:
           gh release upload "$TAG" out/* --clobber
           # A slow older run must not steal "latest" from a newer release.
           NEWEST=$(gh release list --limit 100 --json tagName,isDraft \
-            --jq '.[] | select(.isDraft | not) | .tagName' | grep -E '^v0\.1\.[0-9]+$' || true)
+            --jq '.[] | select(.isDraft | not) | .tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true)
           TOP=$(printf '%s\n%s\n' "$NEWEST" "$TAG" | sort -V | tail -n1)
           if [ "$TOP" = "$TAG" ]; then LATEST=true; else LATEST=false; fi
           gh release edit "$TAG" --draft=false --latest=$LATEST
+
+      - name: Free the version if the build failed
+        if: (failure() || cancelled()) && env.RESERVED == 'true'
+        run: |
+          DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          if [ "$DRAFT" != "false" ]; then
+            [ "$DRAFT" = "none" ] || gh release delete "$TAG" --yes
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$TAG"
+          fi
