@@ -1,0 +1,76 @@
+name: Build and Release
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Set version from run number
+        run: |
+          VERSION="0.1.${{ github.run_number }}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "TAG=v$VERSION" >> "$GITHUB_ENV"
+          echo "{\"version\":\"$VERSION\"}" > ci.conf.json
+
+      - run: npm ci
+
+      - name: Build installer and portable exe
+        run: npx tauri build --config ci.conf.json
+
+      - name: Collect artifacts and update manifest
+        run: |
+          mkdir out
+          SETUP="FetchUp-$VERSION-Setup-x64.exe"
+          PORTABLE="FetchUp-$VERSION-Portable-x64.exe"
+          cp "src-tauri/target/release/bundle/nsis/FetchUp_${VERSION}_x64-setup.exe" "out/$SETUP"
+          cp "src-tauri/target/release/FetchUp.exe" "out/$PORTABLE"
+          hash() { sha256sum "$1" | tr -d '\\' | cut -d' ' -f1; }
+          cat > out/latest.json <<JSON
+          {
+            "version": "$VERSION",
+            "tag": "$TAG",
+            "installer": { "name": "$SETUP", "sha256": "$(hash "out/$SETUP")" },
+            "portable": { "name": "$PORTABLE", "sha256": "$(hash "out/$PORTABLE")" }
+          }
+          JSON
+          node -e "JSON.parse(require('fs').readFileSync('out/latest.json','utf8'))"
+
+      - name: Publish release
+        run: |
+          # Draft first, so nobody ever sees a release with missing files.
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "FetchUp $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" out/* --clobber
+          # A slow older run must not steal "latest" from a newer release.
+          NEWEST=$(gh release list --limit 100 --json tagName,isDraft \
+            --jq '.[] | select(.isDraft | not) | .tagName' | grep -E '^v0\.1\.[0-9]+$' || true)
+          TOP=$(printf '%s\n%s\n' "$NEWEST" "$TAG" | sort -V | tail -n1)
+          if [ "$TOP" = "$TAG" ]; then LATEST=true; else LATEST=false; fi
+          gh release edit "$TAG" --draft=false --latest=$LATEST
