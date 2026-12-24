@@ -11,9 +11,13 @@ interface Props {
   theme: Theme;
   setTheme: (t: Theme) => void;
   updater: Updater;
+  prereleases: boolean;
+  setPrereleases: (on: boolean) => void;
+  hasHistory: boolean;
+  clearHistory: () => void;
 }
 
-export default function SettingsDialog({ open, onClose, theme, setTheme, updater }: Props) {
+export default function SettingsDialog({ open, onClose, theme, setTheme, updater, prereleases, setPrereleases, hasHistory, clearHistory }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const { settings, status, busy } = updater;
 
@@ -47,6 +51,16 @@ export default function SettingsDialog({ open, onClose, theme, setTheme, updater
               </button>
             ))}
           </div>
+        </div>
+
+        <label className="setting">
+          <span>Include pre-releases</span>
+          <input type="checkbox" className="toggle" checked={prereleases} onChange={(e) => setPrereleases(e.target.checked)} />
+        </label>
+
+        <div className="setting">
+          <span>Recent repositories</span>
+          <button className="btn ghost" onClick={clearHistory} disabled={!hasHistory}>Clear history</button>
         </div>
 
         {settings && (

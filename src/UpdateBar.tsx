@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "./api";
+import Icon from "./Icon";
 import type { Updater } from "./useUpdater";
 
-export default function UpdateBar({ version, updater }: { version: string; updater: Updater }) {
+export default function UpdateBar({ version, updater, loading }: { version: string; updater: Updater; loading: boolean }) {
   const { status, error, installing, busy } = updater;
   const [toast, setToast] = useState<string | null>(null);
 
@@ -18,29 +19,32 @@ export default function UpdateBar({ version, updater }: { version: string; updat
     return () => clearTimeout(t);
   }, [toast]);
 
+  const ready = status?.state === "ready";
+  const message =
+    error ? error
+    : ready ? `Version ${status.version} is ready to install.`
+    : status?.state === "downloading" ? `Downloading v${status.version} · ${status.percent}%`
+    : status?.state === "error" ? status.message
+    : loading ? "Fetching..."
+    : "Ready to fetch...";
+
   return (
     <>
-      {status?.state === "downloading" && (
-        <div className="banner" role="status">
-          <span className="mono">Downloading v{status.version} · {status.percent}%</span>
-          <progress max={100} value={status.percent} />
-        </div>
-      )}
-      {status?.state === "ready" && (
-        <div className="banner" role="status">
-          <span>{error ?? `Version ${status.version} is ready.`}</span>
-          <button className="btn filled" onClick={updater.install} disabled={installing}>
-            {installing ? "Installing…" : "Install Update"}
-          </button>
-        </div>
-      )}
-      <footer className="mono">
-        <span>FetchUp v{version}</span>
-        {status?.state === "current" && <span>· up to date</span>}
-        {status?.state === "error" && <span>· {status.message}</span>}
-        <button className="link" disabled={busy} onClick={updater.check}>
-          {status?.state === "checking" ? "Checking…" : "Check for updates"}
+      <footer>
+        <span className={`dot-status ${error || status?.state === "error" ? "bad" : ""}`}>
+          <Icon name={error || status?.state === "error" ? "alert" : "check"} />
+        </span>
+        <span className="footer-message" role="status">{message}</span>
+        <span className="vr" />
+        <button className="field-btn" disabled={busy} onClick={updater.check}>
+          <Icon name="refresh" />{status?.state === "checking" ? "Checking..." : "Check for updates"}
         </button>
+        <span className="vr" />
+        <button className="btn filled install" onClick={updater.install} disabled={!ready || installing}
+          title={ready ? undefined : "No update waiting"}>
+          <Icon name="download" />{installing ? "Installing..." : "Install Update"}
+        </button>
+        <span className="version">v{version}</span>
       </footer>
       {toast && <div className="toast" role="alert">{toast}</div>}
     </>

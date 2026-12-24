@@ -8,5 +8,5 @@ Portable needs Microsoft WebView2, which Windows 11 and current Windows 10 alrea
 The builds are not code-signed, so SmartScreen may warn on first run ("More info" then "Run anyway").
 
 ## Releasing
-Every push builds both files and publishes the next `v0.2.x` release, starting at `v0.2.0`.
+Every push builds both files and publishes the next `v0.3.x` release, starting at `v0.3.0`.
 The patch number is picked from existing tags. Nothing to edit by hand.

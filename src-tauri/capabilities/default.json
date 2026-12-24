@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Main window: core events and title bar theme",
+  "description": "Main window: core events and custom title bar controls",
   "windows": ["main"],
-  "permissions": ["core:default", "core:window:allow-set-theme"]
+  "permissions": ["core:default", "core:window:allow-set-theme", "core:window:allow-minimize", "core:window:allow-toggle-maximize", "core:window:allow-close", "core:window:allow-start-dragging"]
 }
