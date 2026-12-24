@@ -1,6 +1,7 @@
 //! Self-update from the official repo.
 //! CI publishes `latest.json` beside each release, so checks use no API quota.
 use crate::github::{self, AppError};
+use crate::settings;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -103,7 +104,8 @@ pub async fn check(app: AppHandle) {
     if !updater.busy.take() {
         return;
     }
-    if let Err(e) = run_check(&app).await {
+    let outcome = run_check(&app).await;
+    if let Err(e) = outcome {
         // A failed re-check must not hide an update that is already downloaded.
         let ready = updater.ready.lock().unwrap().as_ref().map(|r| r.1.clone());
         match ready {
@@ -112,6 +114,11 @@ pub async fn check(app: AppHandle) {
         }
     }
     updater.busy.release();
+}
+
+/// The server answered, so this counts as a completed check.
+fn record_check(app: &AppHandle) {
+    let _ = settings::update(app, |s| s.last_checked = Some(settings::now()));
 }
 
 async fn run_check(app: &AppHandle) -> Result<(), AppError> {
@@ -125,10 +132,13 @@ async fn run_check(app: &AppHandle) -> Result<(), AppError> {
 
     let res = client.get(format!("{BASE}/latest/download/latest.json")).send().await.map_err(|_| offline())?;
     if res.status() == reqwest::StatusCode::NOT_FOUND {
+        record_check(app);
         publish(app, "current", None, 0, None); // nothing published yet
         return Ok(());
     }
     let manifest: Manifest = res.error_for_status().map_err(|_| offline())?.json().await.map_err(|_| offline())?;
+
+    record_check(app);
 
     if !is_newer(&manifest.version, &current) {
         publish(app, "current", None, 0, None);

@@ -17,6 +17,7 @@ pub struct RankedAsset {
     pub size: u64,
     pub downloads: u64,
     pub url: String,
+    pub sha256: Option<String>,
     pub kind: Kind,
     pub arch: Option<Arch>,
     pub recommended: bool,
@@ -93,6 +94,11 @@ fn ext_score(name: &str) -> u8 {
     }
 }
 
+fn sha256_of(digest: &str) -> Option<String> {
+    let hex = digest.strip_prefix("sha256:")?;
+    (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
+}
+
 /// Order: best installer, best portable, other compatible builds, everything else.
 pub fn rank(assets: &[Asset], sys: &SystemInfo) -> Vec<RankedAsset> {
     let mut scored: Vec<(u8, u8, RankedAsset)> = assets
@@ -107,6 +113,7 @@ pub fn rank(assets: &[Asset], sys: &SystemInfo) -> Vec<RankedAsset> {
                 size: a.size,
                 downloads: a.download_count,
                 url: a.browser_download_url.clone(),
+                sha256: a.digest.as_deref().and_then(sha256_of),
                 kind,
                 arch,
                 recommended: false,
@@ -134,11 +141,19 @@ mod tests {
     use super::*;
 
     fn asset(name: &str) -> Asset {
-        Asset { name: name.into(), size: 1, download_count: 0, browser_download_url: String::new() }
+        Asset { name: name.into(), size: 1, download_count: 0, browser_download_url: String::new(), digest: None }
     }
 
     fn sys(arch: Arch, build: u32) -> SystemInfo {
         SystemInfo { os: String::new(), arch, build }
+    }
+
+    #[test]
+    fn only_valid_sha256_digests_are_shown() {
+        let hex = "a".repeat(64);
+        assert_eq!(sha256_of(&format!("sha256:{hex}")), Some(hex));
+        assert_eq!(sha256_of("sha256:nope"), None);
+        assert_eq!(sha256_of("md5:abc"), None);
     }
 
     #[test]

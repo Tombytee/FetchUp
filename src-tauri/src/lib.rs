@@ -1,5 +1,6 @@
 mod github;
 mod ranking;
+mod settings;
 mod system;
 mod updater;
 
@@ -71,6 +72,37 @@ fn open_link(url: String) -> Result<(), AppError> {
 }
 
 #[tauri::command]
+fn read_clipboard() -> Result<String, AppError> {
+    arboard::Clipboard::new()
+        .and_then(|mut c| c.get_text())
+        .map_err(|_| AppError::new("io", "There's no text on the clipboard."))
+}
+
+#[tauri::command]
+fn copy_text(text: String) -> Result<(), AppError> {
+    arboard::Clipboard::new()
+        .and_then(|mut c| c.set_text(text))
+        .map_err(|_| AppError::new("io", "Couldn't copy to the clipboard."))
+}
+
+#[tauri::command]
+fn get_settings(app: AppHandle) -> settings::Settings {
+    settings::load(&app)
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, auto_check: bool, interval_hours: u32) -> Result<settings::Settings, AppError> {
+    if !settings::INTERVALS.contains(&interval_hours) {
+        return Err(AppError::new("invalid", "Unsupported check frequency."));
+    }
+    settings::update(&app, |s| {
+        s.auto_check = auto_check;
+        s.interval_hours = interval_hours;
+    })
+    .map_err(|_| AppError::new("io", "Couldn't save your settings."))
+}
+
+#[tauri::command]
 fn update_status(app: AppHandle) -> updater::Status {
     updater::status(&app)
 }
@@ -96,16 +128,26 @@ pub fn run() {
         .setup(|app| {
             updater::remove_old_portable();
             let handle = app.handle().clone();
-            tauri::async_runtime::spawn(updater::check(handle.clone()));
-            // Re-check every 6 hours while the app stays open.
-            std::thread::spawn(move || loop {
-                std::thread::sleep(Duration::from_secs(6 * 60 * 60));
+            if settings::load(&handle).auto_check {
                 tauri::async_runtime::spawn(updater::check(handle.clone()));
+            }
+            // Wake each minute so a changed frequency applies without a restart.
+            std::thread::spawn(move || {
+                let mut last = settings::now();
+                loop {
+                    std::thread::sleep(Duration::from_secs(60));
+                    let every = u64::from(settings::load(&handle).interval_hours) * 3600;
+                    if every > 0 && settings::now().saturating_sub(last) >= every {
+                        last = settings::now();
+                        tauri::async_runtime::spawn(updater::check(handle.clone()));
+                    }
+                }
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            app_info, lookup, open_link, update_status, check_update, install_update, update_outcome
+            app_info, lookup, open_link, read_clipboard, copy_text, get_settings, save_settings,
+            update_status, check_update, install_update, update_outcome
         ])
         .run(tauri::generate_context!())
         .expect("failed to start FetchUp");

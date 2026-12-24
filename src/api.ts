@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type Kind = "installer" | "portable" | "other";
 export interface Asset {
   name: string; size: number; downloads: number; url: string;
+  sha256: string | null;
   kind: Kind; arch: "x64" | "x86" | "arm64" | null; recommended: boolean;
 }
 export interface Result {
@@ -17,7 +18,14 @@ export interface UpdateStatus {
   version: string | null; percent: number; message: string | null;
 }
 
+export interface Settings { auto_check: boolean; interval_hours: number; last_checked: number | null }
+
 export const api = {
+  readClipboard: () => invoke<string>("read_clipboard"),
+  copyText: (text: string) => invoke<void>("copy_text", { text }),
+  getSettings: () => invoke<Settings>("get_settings"),
+  saveSettings: (autoCheck: boolean, intervalHours: number) =>
+    invoke<Settings>("save_settings", { autoCheck, intervalHours }),
   appInfo: () => invoke<[string, SystemInfo]>("app_info"),
   lookup: (input: string, prereleases: boolean) => invoke<Result>("lookup", { input, prereleases }),
   openLink: (url: string) => invoke<void>("open_link", { url }),

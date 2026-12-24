@@ -21,6 +21,9 @@ pub struct Asset {
     pub size: u64,
     pub download_count: u64,
     pub browser_download_url: String,
+    /// `sha256:<hex>`; GitHub omits it for older uploads.
+    #[serde(default)]
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
