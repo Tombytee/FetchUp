@@ -4,10 +4,14 @@ import { useTheme } from "./useTheme";
 import { useHistory } from "./history";
 import { useUpdater } from "./useUpdater";
 import AssetRow from "./AssetRow";
+import AssetCard from "./AssetCard";
 import SettingsDialog from "./SettingsDialog";
 import UpdateBar from "./UpdateBar";
 import TitleBar from "./TitleBar";
+import logo from "./assets/logo.svg";
 import Icon from "./Icon";
+import Snow from "./Snow";
+import { useSnow } from "./useSnow";
 
 export default function App() {
   const [theme, setTheme] = useTheme();
@@ -22,6 +26,7 @@ export default function App() {
   const history = useHistory();
   const updater = useUpdater();
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [snow, setSnow] = useSnow();
 
   useEffect(() => { api.appInfo().then(setInfo); }, []);
 
@@ -79,102 +84,127 @@ export default function App() {
 
   return (
     <div className="app">
+      {snow && <Snow />}
+      <div className="aurora" aria-hidden="true"><i /><i /><i /></div>
       <TitleBar />
-      <div className="scroll">
-        <header>
-          <div>
-            <h1>FetchUp<i /></h1>
-            <p className="mono">{info ? <>{os}<span className="dot">{info[1].arch}</span></> : "Detecting your PC…"}</p>
+      <div className="body">
+        <aside className="glass sidebar">
+          <div className="brand">
+            <img src={logo} alt="" />
+            <div><strong>FetchUp</strong><small>Release fetcher</small></div>
           </div>
-          <button className="btn ghost settings" onClick={() => setSettingsOpen(true)}>
-            <Icon name="gear" />Settings
-          </button>
-        </header>
 
-        <form onSubmit={submit} className="search">
-          <div className="field">
-            <Icon name="repo" />
-            <input
-              ref={field}
-              autoFocus
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Enter GitHub repo URL or owner/repo..."
-              aria-label="GitHub repository"
-              spellCheck={false}
-              enterKeyHint="search"
-            />
-            <button type="button" className="field-btn paste" onClick={paste}><Icon name="clipboard" />Paste</button>
-            <span className="vr" />
-            <button type="button" className="field-btn" onClick={clear}><Icon name="close" />Clear</button>
+          <div className="pc">
+            <small>This PC</small>
+            <strong>{os ? os.replace(/ \(.*/, "") : "Detecting…"}</strong>
+            {info && <span className="mono">{os?.match(/\((.*)\)/)?.[1]}<span className="dot">{info[1].arch}</span></span>}
           </div>
-          <button className="btn filled fetch" disabled={loading}><Icon name="play" />Fetch</button>
-        </form>
 
-        <div className="recent">
-          {history.items.length > 0 && (
-            <nav aria-label="Recent repositories">
-              <span className="recent-label"><Icon name="clock" />Recent:</span>
-              {history.items.map((repo) => (
-                <span className="chip" key={repo}>
-                  <button onClick={() => { setInput(repo); search(repo, prereleases); }}><Icon name="clock" />{repo}</button>
-                  <button className="remove" aria-label={`Remove ${repo}`} onClick={() => history.remove(repo)}>×</button>
-                </span>
-              ))}
-            </nav>
-          )}
-          <span className="hint">Enter ↵ to fetch</span>
-        </div>
-
-        <main aria-live="polite">
-          {loading && <div className="loader" aria-label="Loading" />}
-          {error && <div className="notice error">{error.message}</div>}
-          {!loading && !result && !error && <div className="empty">Paste a repository to grab its latest Windows build.</div>}
-
-          {!loading && release && result && (
-            <section key={result.repo + release.tag}>
-              <div className="release-head">
-                <div>
-                  <span className="section-label big">
-                    <Icon name="bolt" />{release.prerelease ? "Pre-release" : "Latest Release"}
-                  </span>
-                  <div className="title-line">
-                    <h2>{release.title}</h2>
-                    <span className={`status-badge ${release.prerelease ? "pre" : ""}`}>
-                      {release.prerelease ? "Pre-release" : "Latest"}
-                    </span>
-                  </div>
-                  <p className="mono">
-                    {result.repo}<span className="dot">{release.tag}</span>
-                    {release.published && <span className="dot">{new Date(release.published).toLocaleDateString()}</span>}
-                  </p>
-                </div>
-                <button className="btn ghost" onClick={() => open(release.page)}>
-                  <Icon name="eye" />View release<Icon name="arrow" />
+          <nav className="recent" aria-label="Recent repositories">
+            <div className="recent-head">
+              <small>Recent</small>
+              {history.items.length > 0 && <button className="link" onClick={history.clear}>Clear history</button>}
+            </div>
+            {history.items.length === 0 && <p>Repos you fetch show up here.</p>}
+            {history.items.map((repo) => (
+              <span className={`repo ${result?.repo === repo ? "active" : ""}`} key={repo}>
+                <button title={repo} onClick={() => { setInput(repo); search(repo, prereleases); }}>
+                  <Icon name="repo" /><span>{repo}</span>
                 </button>
-              </div>
+                <button className="remove" aria-label={`Remove ${repo}`} onClick={() => history.remove(repo)}>×</button>
+              </span>
+            ))}
+          </nav>
 
-              {release.assets.length === 0 && <div className="notice">This release has no downloadable files.</div>}
-              {release.assets.length > 0 && top.length === 0 && (
-                <div className="notice">No Windows build matched your PC. All files are listed below.</div>
-              )}
-              <ul>{top.map((a) => <AssetRow key={a.url} asset={a} onOpen={open} />)}</ul>
-              {rest.length > 0 && (
-                <details open={top.length === 0}>
-                  <summary>Other assets ({rest.length})</summary>
-                  <ul>{rest.map((a) => <AssetRow key={a.url} asset={a} onOpen={open} />)}</ul>
-                </details>
-              )}
-            </section>
-          )}
-        </main>
+          {info && <UpdateBar version={info[0]} updater={updater} />}
+          <button className="btn ghost settings" onClick={() => setSettingsOpen(true)}><Icon name="gear" />Settings</button>
+        </aside>
+
+        <div className="scroll">
+          <div className="page">
+            <div className="hero">
+              <h1>Grab the <em>right build.</em></h1>
+              <p>Paste any public GitHub repo and get the Windows download made for this PC.</p>
+            </div>
+          <form onSubmit={submit} className="search glass">
+            <div className="field">
+              <Icon name="repo" />
+              <input
+                ref={field}
+                autoFocus
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="owner/repo or GitHub link"
+                aria-label="GitHub repository"
+                spellCheck={false}
+                enterKeyHint="search"
+              />
+              <button type="button" className="tool" title="Paste" onClick={paste}><Icon name="clipboard" />Paste</button>
+              <button type="button" className="tool" title="Clear" onClick={clear}><Icon name="close" />Clear</button>
+            </div>
+            <button className="btn filled fetch" disabled={loading}>{loading ? "Fetching…" : "Fetch"}<Icon name="arrow" /></button>
+          </form>
+
+          <div className="options">
+            <label className="check">
+              <input type="checkbox" className="toggle" checked={prereleases} onChange={(e) => togglePrereleases(e.target.checked)} />
+              Include pre-releases
+            </label>
+            <span className="hint">Press Enter to fetch</span>
+          </div>
+
+          <main aria-live="polite">
+            {loading && <div className="loader" aria-label="Loading" />}
+            {error && <div className="notice glass error">{error.message}</div>}
+            {!loading && !result && !error && (
+              <div className="empty glass">
+                <img src={logo} alt="" />
+                <strong>Grab the latest Windows build</strong>
+                <span>Paste a repository link and press Enter.</span>
+              </div>
+            )}
+
+            {!loading && release && result && (
+              <section key={result.repo + release.tag}>
+                <div className="release-head glass">
+                  <div>
+                    <div className="title-line">
+                      <h2>{release.title}</h2>
+                      <span className={`status-badge ${release.prerelease ? "pre" : ""}`}>
+                        {release.prerelease ? "Pre-release" : "Latest"}
+                      </span>
+                    </div>
+                    <p className="mono">
+                      {result.repo}<span className="dot">{release.tag}</span>
+                      {release.published && <span className="dot">{new Date(release.published).toLocaleDateString()}</span>}
+                    </p>
+                  </div>
+                  <button className="btn ghost" onClick={() => open(release.page)}>
+                    View release<Icon name="arrow" />
+                  </button>
+                </div>
+
+                {release.assets.length === 0 && <div className="notice glass">This release has no downloadable files.</div>}
+                {release.assets.length > 0 && top.length === 0 && (
+                  <div className="notice glass">No Windows build matched your PC. All files are listed below.</div>
+                )}
+                {top.length > 0 && <div className="builds">{top.map((a, i) => <AssetCard key={a.url} asset={a} primary={i === 0} onOpen={open} />)}</div>}
+                {rest.length > 0 && (
+                  <details className="glass" open={top.length === 0}>
+                    <summary>Other assets ({rest.length})</summary>
+                    <ul>{rest.map((a) => <AssetRow key={a.url} asset={a} onOpen={open} />)}</ul>
+                  </details>
+                )}
+              </section>
+            )}
+          </main>
+          </div>
+        </div>
       </div>
 
-      {info && <UpdateBar version={info[0]} updater={updater} loading={loading} />}
       <SettingsDialog
         open={settingsOpen} onClose={() => setSettingsOpen(false)} theme={theme} setTheme={setTheme} updater={updater}
-        prereleases={prereleases} setPrereleases={togglePrereleases}
-        hasHistory={history.items.length > 0} clearHistory={history.clear}
+        snow={snow} setSnow={setSnow}
       />
     </div>
   );

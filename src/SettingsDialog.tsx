@@ -11,13 +11,11 @@ interface Props {
   theme: Theme;
   setTheme: (t: Theme) => void;
   updater: Updater;
-  prereleases: boolean;
-  setPrereleases: (on: boolean) => void;
-  hasHistory: boolean;
-  clearHistory: () => void;
+  snow: boolean;
+  setSnow: (on: boolean) => void;
 }
 
-export default function SettingsDialog({ open, onClose, theme, setTheme, updater, prereleases, setPrereleases, hasHistory, clearHistory }: Props) {
+export default function SettingsDialog({ open, onClose, theme, setTheme, updater, snow, setSnow }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const { settings, status, busy } = updater;
 
@@ -54,14 +52,16 @@ export default function SettingsDialog({ open, onClose, theme, setTheme, updater
         </div>
 
         <label className="setting">
-          <span>Include pre-releases</span>
-          <input type="checkbox" className="toggle" checked={prereleases} onChange={(e) => setPrereleases(e.target.checked)} />
+          <div>
+            <span>Winter effects</span>
+            <small>
+              {window.matchMedia("(prefers-reduced-motion: reduce)").matches
+                ? "Paused: Windows animation effects are turned off"
+                : "Snow that drifts away from your cursor. Click for a flurry."}
+            </small>
+          </div>
+          <input type="checkbox" className="toggle" checked={snow} onChange={(e) => setSnow(e.target.checked)} />
         </label>
-
-        <div className="setting">
-          <span>Recent repositories</span>
-          <button className="btn ghost" onClick={clearHistory} disabled={!hasHistory}>Clear history</button>
-        </div>
 
         {settings && (
           <>
@@ -83,7 +83,7 @@ export default function SettingsDialog({ open, onClose, theme, setTheme, updater
         <div className="setting">
           <div>
             <span>{summary}</span>
-            <small className="mono">
+            <small>
               Last checked: {settings?.last_checked ? new Date(settings.last_checked * 1000).toLocaleString() : "never"}
             </small>
           </div>

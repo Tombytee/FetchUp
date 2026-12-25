@@ -1,12 +1,12 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import Icon from "./Icon";
+import logo from "./assets/logo.svg";
 
 export default function TitleBar() {
   const win = () => getCurrentWindow();
   return (
     <div className="titlebar" data-tauri-drag-region>
-      <span className="app-icon" data-tauri-drag-region><Icon name="download" /></span>
-      <span data-tauri-drag-region>FetchUp</span>
+      <img className="app-icon" src={logo} alt="" />
+      <strong data-tauri-drag-region>FetchUp</strong>
       <div className="window-controls">
         <button aria-label="Minimize" onClick={() => win().minimize()}>
           <svg viewBox="0 0 10 10"><path d="M0 5h10" /></svg>

@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "./api";
 import Icon from "./Icon";
 import type { Updater } from "./useUpdater";
 
-export default function UpdateBar({ version, updater, loading }: { version: string; updater: Updater; loading: boolean }) {
+export default function UpdateBar({ version, updater }: { version: string; updater: Updater }) {
   const { status, error, installing, busy } = updater;
   const [toast, setToast] = useState<string | null>(null);
 
@@ -20,33 +21,31 @@ export default function UpdateBar({ version, updater, loading }: { version: stri
   }, [toast]);
 
   const ready = status?.state === "ready";
+  const bad = Boolean(error) || status?.state === "error";
   const message =
     error ? error
-    : ready ? `Version ${status.version} is ready to install.`
+    : ready ? `v${status.version} is ready to install`
     : status?.state === "downloading" ? `Downloading v${status.version} · ${status.percent}%`
     : status?.state === "error" ? status.message
-    : loading ? "Fetching..."
-    : "Ready to fetch...";
+    : status?.state === "checking" ? "Checking for updates…"
+    : status?.state === "current" ? "You're up to date"
+    : "Update check pending";
 
   return (
     <>
-      <footer>
-        <span className={`dot-status ${error || status?.state === "error" ? "bad" : ""}`}>
-          <Icon name={error || status?.state === "error" ? "alert" : "check"} />
-        </span>
-        <span className="footer-message" role="status">{message}</span>
-        <span className="vr" />
-        <button className="field-btn" disabled={busy} onClick={updater.check}>
-          <Icon name="refresh" />{status?.state === "checking" ? "Checking..." : "Check for updates"}
-        </button>
-        <span className="vr" />
-        <button className="btn filled install" onClick={updater.install} disabled={!ready || installing}
-          title={ready ? undefined : "No update waiting"}>
-          <Icon name="download" />{installing ? "Installing..." : "Install Update"}
-        </button>
-        <span className="version">v{version}</span>
-      </footer>
-      {toast && <div className="toast" role="alert">{toast}</div>}
+      <div className={`update ${ready ? "ready" : ""} ${bad ? "bad" : ""}`}>
+        <small>FetchUp v{version}</small>
+        <span role="status">{message}</span>
+        {status?.state === "downloading" && <progress max={100} value={status.percent} />}
+        {ready ? (
+          <button className="btn filled" onClick={updater.install} disabled={installing}>
+            <Icon name="download" />{installing ? "Installing…" : "Install Update"}
+          </button>
+        ) : (
+          <button className="link" disabled={busy} onClick={updater.check}>Check for updates</button>
+        )}
+      </div>
+      {toast && createPortal(<div className="toast glass" role="alert">{toast}</div>, document.body)}
     </>
   );
 }
