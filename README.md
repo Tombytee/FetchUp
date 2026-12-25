@@ -31,7 +31,7 @@ Windows version and CPU, and puts the build you most likely want right on top.
 | **Verify and share** | SHA-256 (when GitHub provides it), Copy hash, Copy link |
 | **Pre-releases** | One switch to include them |
 | **Self-updating** | Downloads new versions in the background, you choose when to install |
-| **Your look** | Light, System and Dark themes, frosted glass UI, optional snowfall |
+| **Your look** | Light, System and Dark themes, clean slate UI, optional snowfall |
 
 ## Install
 
@@ -74,8 +74,8 @@ cargo test --manifest-path src-tauri/Cargo.toml   # after one build
 
 ## Releasing
 
-Every push to this repository builds both files and publishes the next `v0.5.x` release, starting at
-`v0.5.0`. The patch number is picked from existing tags, so there is nothing to edit by hand.
+Every push to this repository builds both files and publishes the next `v0.6.x` release, starting at
+`v0.6.0`. The patch number is picked from existing tags, so there is nothing to edit by hand.
 Add `[skip ci]` to a commit message to push without releasing.
 
 Keep `latest.json` attached to each release: the in-app updater reads it.

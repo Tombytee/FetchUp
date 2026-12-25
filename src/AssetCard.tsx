@@ -1,21 +1,13 @@
-import type { CSSProperties, PointerEvent } from "react";
 import type { Asset } from "./api";
 import { CopyButton, size } from "./AssetRow";
 import Icon from "./Icon";
-
-/** Moves the soft spotlight to wherever the cursor is. */
-const glow = (e: PointerEvent<HTMLElement>) => {
-  const box = e.currentTarget.getBoundingClientRect();
-  e.currentTarget.style.setProperty("--x", `${e.clientX - box.left}px`);
-  e.currentTarget.style.setProperty("--y", `${e.clientY - box.top}px`);
-};
 
 interface Props { asset: Asset; primary: boolean; onOpen: (url: string) => void }
 
 export default function AssetCard({ asset, primary, onOpen }: Props) {
   const installer = asset.kind === "installer";
   return (
-    <article className={`build glass ${asset.kind}`} onPointerMove={glow} style={{ "--x": "50%", "--y": "0%" } as CSSProperties}>
+    <article className={`build panel ${asset.kind}`}>
       <div className="build-top">
         <span className="build-icon"><Icon name={installer ? "box" : "laptop"} /></span>
         <div>

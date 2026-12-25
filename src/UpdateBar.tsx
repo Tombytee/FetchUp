@@ -45,7 +45,7 @@ export default function UpdateBar({ version, updater }: { version: string; updat
           <button className="link" disabled={busy} onClick={updater.check}>Check for updates</button>
         )}
       </div>
-      {toast && createPortal(<div className="toast glass" role="alert">{toast}</div>, document.body)}
+      {toast && createPortal(<div className="toast panel" role="alert">{toast}</div>, document.body)}
     </>
   );
 }

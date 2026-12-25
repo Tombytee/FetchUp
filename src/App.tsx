@@ -85,10 +85,9 @@ export default function App() {
   return (
     <div className="app">
       {snow && <Snow />}
-      <div className="aurora" aria-hidden="true"><i /><i /><i /></div>
       <TitleBar />
       <div className="body">
-        <aside className="glass sidebar">
+        <aside className="panel sidebar">
           <div className="brand">
             <img src={logo} alt="" />
             <div><strong>FetchUp</strong><small>Release fetcher</small></div>
@@ -123,10 +122,10 @@ export default function App() {
         <div className="scroll">
           <div className="page">
             <div className="hero">
-              <h1>Grab the <em>right build.</em></h1>
-              <p>Paste any public GitHub repo and get the Windows download made for this PC.</p>
+              <h1>Fetch a release</h1>
+              <p>Public GitHub repositories, matched to this PC.</p>
             </div>
-          <form onSubmit={submit} className="search glass">
+          <form onSubmit={submit} className="search panel">
             <div className="field">
               <Icon name="repo" />
               <input
@@ -155,9 +154,9 @@ export default function App() {
 
           <main aria-live="polite">
             {loading && <div className="loader" aria-label="Loading" />}
-            {error && <div className="notice glass error">{error.message}</div>}
+            {error && <div className="notice panel error">{error.message}</div>}
             {!loading && !result && !error && (
-              <div className="empty glass">
+              <div className="empty panel">
                 <img src={logo} alt="" />
                 <strong>Grab the latest Windows build</strong>
                 <span>Paste a repository link and press Enter.</span>
@@ -166,7 +165,7 @@ export default function App() {
 
             {!loading && release && result && (
               <section key={result.repo + release.tag}>
-                <div className="release-head glass">
+                <div className="release-head panel">
                   <div>
                     <div className="title-line">
                       <h2>{release.title}</h2>
@@ -184,13 +183,13 @@ export default function App() {
                   </button>
                 </div>
 
-                {release.assets.length === 0 && <div className="notice glass">This release has no downloadable files.</div>}
+                {release.assets.length === 0 && <div className="notice panel">This release has no downloadable files.</div>}
                 {release.assets.length > 0 && top.length === 0 && (
-                  <div className="notice glass">No Windows build matched your PC. All files are listed below.</div>
+                  <div className="notice panel">No Windows build matched your PC. All files are listed below.</div>
                 )}
                 {top.length > 0 && <div className="builds">{top.map((a, i) => <AssetCard key={a.url} asset={a} primary={i === 0} onOpen={open} />)}</div>}
                 {rest.length > 0 && (
-                  <details className="glass" open={top.length === 0}>
+                  <details className="panel" open={top.length === 0}>
                     <summary>Other assets ({rest.length})</summary>
                     <ul>{rest.map((a) => <AssetRow key={a.url} asset={a} onOpen={open} />)}</ul>
                   </details>
