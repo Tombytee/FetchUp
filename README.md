@@ -13,14 +13,8 @@ No more guessing which of 14 files is meant for your PC.
 [![Build](https://img.shields.io/github/actions/workflow/status/Tombytee/FetchUp/release.yml?style=flat-square&label=build)](https://github.com/Tombytee/FetchUp/actions)
 ![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-4b37a8?style=flat-square)
 
-### [⬇️ Download the latest version](https://github.com/Tombytee/FetchUp/releases/latest)
+### [Download the latest version](https://github.com/Tombytee/FetchUp/releases/latest)
 
-[Why FetchUp](#-why-fetchup) •
-[Install](#-install) •
-[How to use](#-how-to-use) •
-[Updates](#-updates) •
-[Help](#-help) •
-[Build it yourself](#%EF%B8%8F-build-it-yourself)
 
 </div>
 
@@ -37,10 +31,6 @@ No more guessing which of 14 files is meant for your PC.
 | 🎨 | **Your look** | Light, Dark or System theme, plus optional snowfall ❄️ |
 | 🔓 | **No account** | No sign-in and no token needed |
 
-```mermaid
-flowchart LR
-    A[Paste a repo] --> B[Find latest release] --> C[Match your PC] --> D[Download]
-```
 
 ## 📦 Install
 
