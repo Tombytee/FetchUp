@@ -29,6 +29,7 @@ Windows version and CPU, and puts the build you most likely want right on top.
 | **Knows your PC** | Detects Windows 10/11 and x64, x86 or ARM64 |
 | **Quick input** | `owner/repo` or a full link, with Paste, Clear, Enter to fetch and recent repos |
 | **Verify and share** | SHA-256 (when GitHub provides it), Copy hash, Copy link |
+| **Download manager** | Pause, resume, retry and verify downloads inside the app |
 | **Pre-releases** | One switch to include them |
 | **Self-updating** | Downloads new versions in the background, you choose when to install |
 | **Your look** | Light, System and Dark themes, clean slate UI, optional snowfall |
@@ -48,7 +49,9 @@ Windows version and CPU, and puts the build you most likely want right on top.
 
 1. Paste a public repository, for example `Tombytee/FetchUp`.
 2. Press **Enter**.
-3. Hit **Download**. The file opens in your default browser.
+3. Hit **Download**. The file is saved to your Downloads folder; follow it in the **Downloads** tab.
+
+Prefer your browser? Use **Download in browser instead**.
 
 ## Good to know
 
@@ -74,8 +77,8 @@ cargo test --manifest-path src-tauri/Cargo.toml   # after one build
 
 ## Releasing
 
-Every push to this repository builds both files and publishes the next `v0.6.x` release, starting at
-`v0.6.0`. The patch number is picked from existing tags, so there is nothing to edit by hand.
+Every push to this repository builds both files and publishes the next `v0.7.x` release, starting at
+`v0.7.0`. The patch number is picked from existing tags, so there is nothing to edit by hand.
 Add `[skip ci]` to a commit message to push without releasing.
 
 Keep `latest.json` attached to each release: the in-app updater reads it.

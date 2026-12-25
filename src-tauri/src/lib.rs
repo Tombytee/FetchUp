@@ -1,3 +1,4 @@
+mod downloads;
 mod github;
 mod ranking;
 mod settings;
@@ -72,6 +73,37 @@ fn open_link(url: String) -> Result<(), AppError> {
 }
 
 #[tauri::command]
+fn download_start(app: AppHandle, url: String, name: String, size: u64, sha256: Option<String>) -> Result<(), AppError> {
+    downloads::start(&app, url, name, size, sha256)
+}
+
+#[tauri::command]
+fn download_list(app: AppHandle) -> Vec<downloads::Item> {
+    downloads::list(&app)
+}
+
+#[tauri::command]
+fn download_action(app: AppHandle, id: u64, action: String) -> Result<(), AppError> {
+    match action.as_str() {
+        "pause" => downloads::pause(&app, id),
+        "resume" => downloads::resume(&app, id),
+        "cancel" => downloads::cancel(&app, id),
+        "remove" => {
+            downloads::remove(&app, id);
+            Ok(())
+        }
+        "open" => downloads::open_file(&app, id),
+        "reveal" => downloads::reveal(&app, id),
+        _ => Err(AppError::new("invalid", "Unknown download action.")),
+    }
+}
+
+#[tauri::command]
+fn download_clear_completed(app: AppHandle) {
+    downloads::clear_completed(&app)
+}
+
+#[tauri::command]
 fn read_clipboard() -> Result<String, AppError> {
     arboard::Clipboard::new()
         .and_then(|mut c| c.get_text())
@@ -125,8 +157,10 @@ fn update_outcome(app: AppHandle) -> Option<updater::Outcome> {
 pub fn run() {
     tauri::Builder::default()
         .manage(updater::Updater::default())
+        .manage(downloads::Downloads::default())
         .setup(|app| {
             updater::remove_old_portable();
+            downloads::load(app.handle());
             let handle = app.handle().clone();
             if settings::load(&handle).auto_check {
                 tauri::async_runtime::spawn(updater::check(handle.clone()));
@@ -147,7 +181,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_info, lookup, open_link, read_clipboard, copy_text, get_settings, save_settings,
-            update_status, check_update, install_update, update_outcome
+            update_status, check_update, install_update, update_outcome,
+            download_start, download_list, download_action, download_clear_completed
         ])
         .run(tauri::generate_context!())
         .expect("failed to start FetchUp");

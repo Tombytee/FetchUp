@@ -20,7 +20,19 @@ export interface UpdateStatus {
 
 export interface Settings { auto_check: boolean; interval_hours: number; last_checked: number | null }
 
+export interface Download {
+  id: number; name: string; url: string; size: number; received: number; speed: number;
+  state: "downloading" | "paused" | "completed" | "failed" | "cancelled";
+  error: string | null; path: string; verified: boolean; missing: boolean;
+  action: "install" | "run" | "open" | "none";
+}
+export type DownloadAction = "pause" | "resume" | "cancel" | "remove" | "open" | "reveal";
+
 export const api = {
+  startDownload: (a: Asset) => invoke<void>("download_start", { url: a.url, name: a.name, size: a.size, sha256: a.sha256 }),
+  listDownloads: () => invoke<Download[]>("download_list"),
+  downloadAction: (id: number, action: DownloadAction) => invoke<void>("download_action", { id, action }),
+  clearCompleted: () => invoke<void>("download_clear_completed"),
   readClipboard: () => invoke<string>("read_clipboard"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
   getSettings: () => invoke<Settings>("get_settings"),

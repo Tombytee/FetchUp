@@ -1,10 +1,18 @@
-import type { Asset } from "./api";
+import type { Asset, Download } from "./api";
+import DownloadButton from "./DownloadButton";
 import { CopyButton, size } from "./AssetRow";
 import Icon from "./Icon";
 
-interface Props { asset: Asset; primary: boolean; onOpen: (url: string) => void }
+interface Props {
+  asset: Asset;
+  primary: boolean;
+  download?: Download;
+  onDownload: (asset: Asset) => void;
+  onShowDownloads: () => void;
+  onOpen: (url: string) => void;
+}
 
-export default function AssetCard({ asset, primary, onOpen }: Props) {
+export default function AssetCard({ asset, primary, download, onDownload, onShowDownloads, onOpen }: Props) {
   const installer = asset.kind === "installer";
   return (
     <article className={`build panel ${asset.kind}`}>
@@ -34,9 +42,10 @@ export default function AssetCard({ asset, primary, onOpen }: Props) {
       </div>
 
       <div className="build-actions">
-        <button className={`btn ${primary ? "filled" : "soft"}`} onClick={() => onOpen(asset.url)}><Icon name="download" />Download</button>
+        <DownloadButton className={`btn ${primary ? "filled" : "soft"}`} asset={asset} download={download} onDownload={onDownload} onShow={onShowDownloads} />
         <CopyButton className="btn ghost" text={asset.url} label="Copy link" icon="link" />
       </div>
+      <button className="link fallback" onClick={() => onOpen(asset.url)}>Download in browser instead</button>
     </article>
   );
 }

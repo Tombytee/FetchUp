@@ -11,6 +11,8 @@ import TitleBar from "./TitleBar";
 import logo from "./assets/logo.svg";
 import Icon from "./Icon";
 import Snow from "./Snow";
+import DownloadsView from "./DownloadsView";
+import { useDownloads } from "./useDownloads";
 import { useSnow } from "./useSnow";
 
 export default function App() {
@@ -27,6 +29,10 @@ export default function App() {
   const updater = useUpdater();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [snow, setSnow] = useSnow();
+  const downloads = useDownloads();
+  const [view, setView] = useState<"fetch" | "downloads">("fetch");
+  const active = downloads.items.filter((d) => d.state === "downloading").length;
+  const showDownloads = () => setView("downloads");
 
   useEffect(() => { api.appInfo().then(setInfo); }, []);
 
@@ -99,6 +105,16 @@ export default function App() {
             {info && <span className="mono">{os?.match(/\((.*)\)/)?.[1]}<span className="dot">{info[1].arch}</span></span>}
           </div>
 
+          <nav className="tabs" aria-label="Views">
+            <button aria-current={view === "fetch" ? "page" : undefined} onClick={() => setView("fetch")}>
+              <Icon name="repo" />Fetch
+            </button>
+            <button aria-current={view === "downloads" ? "page" : undefined} onClick={showDownloads}>
+              <Icon name="download" />Downloads
+              {active > 0 && <span className="count">{active}</span>}
+            </button>
+          </nav>
+
           <nav className="recent" aria-label="Recent repositories">
             <div className="recent-head">
               <small>Recent</small>
@@ -107,7 +123,7 @@ export default function App() {
             {history.items.length === 0 && <p>Repos you fetch show up here.</p>}
             {history.items.map((repo) => (
               <span className={`repo ${result?.repo === repo ? "active" : ""}`} key={repo}>
-                <button title={repo} onClick={() => { setInput(repo); search(repo, prereleases); }}>
+                <button title={repo} onClick={() => { setView("fetch"); setInput(repo); search(repo, prereleases); }}>
                   <Icon name="repo" /><span>{repo}</span>
                 </button>
                 <button className="remove" aria-label={`Remove ${repo}`} onClick={() => history.remove(repo)}>×</button>
@@ -120,7 +136,8 @@ export default function App() {
         </aside>
 
         <div className="scroll">
-          <div className="page">
+          {view === "downloads" && <DownloadsView downloads={downloads} onOpenLink={open} linkError={error?.message ?? null} />}
+          <div className="page" hidden={view !== "fetch"}>
             <div className="hero">
               <h1>Fetch a release</h1>
               <p>Public GitHub repositories, matched to this PC.</p>
@@ -155,6 +172,7 @@ export default function App() {
           <main aria-live="polite">
             {loading && <div className="loader" aria-label="Loading" />}
             {error && <div className="notice panel error">{error.message}</div>}
+            {downloads.error && <div className="notice panel error">{downloads.error}</div>}
             {!loading && !result && !error && (
               <div className="empty panel">
                 <img src={logo} alt="" />
@@ -187,11 +205,11 @@ export default function App() {
                 {release.assets.length > 0 && top.length === 0 && (
                   <div className="notice panel">No Windows build matched your PC. All files are listed below.</div>
                 )}
-                {top.length > 0 && <div className="builds">{top.map((a, i) => <AssetCard key={a.url} asset={a} primary={i === 0} onOpen={open} />)}</div>}
+                {top.length > 0 && <div className="builds">{top.map((a, i) => <AssetCard key={a.url} asset={a} primary={i === 0} download={downloads.find(a.url)} onDownload={downloads.start} onShowDownloads={showDownloads} onOpen={open} />)}</div>}
                 {rest.length > 0 && (
                   <details className="panel" open={top.length === 0}>
                     <summary>Other assets ({rest.length})</summary>
-                    <ul>{rest.map((a) => <AssetRow key={a.url} asset={a} onOpen={open} />)}</ul>
+                    <ul>{rest.map((a) => <AssetRow key={a.url} asset={a} download={downloads.find(a.url)} onDownload={downloads.start} onShowDownloads={showDownloads} onOpen={open} />)}</ul>
                   </details>
                 )}
               </section>

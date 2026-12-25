@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api, type Asset } from "./api";
+import { api, type Asset, type Download } from "./api";
+import DownloadButton from "./DownloadButton";
 import Icon from "./Icon";
 
 export const size = (bytes: number) =>
@@ -20,7 +21,15 @@ export function CopyButton({ text, label, className, icon }: { text: string; lab
   );
 }
 
-export default function AssetRow({ asset, onOpen }: { asset: Asset; onOpen: (url: string) => void }) {
+interface Props {
+  asset: Asset;
+  download?: Download;
+  onDownload: (asset: Asset) => void;
+  onShowDownloads: () => void;
+  onOpen: (url: string) => void;
+}
+
+export default function AssetRow({ asset, download, onDownload, onShowDownloads, onOpen }: Props) {
   return (
     <li className="row">
       <div className="row-main">
@@ -42,7 +51,8 @@ export default function AssetRow({ asset, onOpen }: { asset: Asset; onOpen: (url
       </div>
       <div className="row-actions">
         <CopyButton className="btn ghost" text={asset.url} label="Copy link" icon="link" />
-        <button className="btn ghost" onClick={() => onOpen(asset.url)}><Icon name="download" />Download</button>
+        <button className="btn ghost" onClick={() => onOpen(asset.url)}>Browser</button>
+        <DownloadButton className="btn soft" asset={asset} download={download} onDownload={onDownload} onShow={onShowDownloads} />
       </div>
     </li>
   );
