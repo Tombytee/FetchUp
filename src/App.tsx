@@ -169,8 +169,8 @@ export default function App() {
               <button type="button" className="tool" title="Paste" onClick={paste}><Icon name="clipboard" />Paste</button>
               <button type="button" className="tool" title="Clear" onClick={clear}><Icon name="close" />Clear</button>
             </div>
-            <button className="btn filled fetch" disabled={loading}>
-              {snow && <Ice key={cracks} cracked={cracks > 0} />}
+            <button className={`btn filled fetch${snow ? " iced" : ""}`} disabled={loading}>
+              {snow && <Ice strike={cracks} />}
               {loading ? "Fetching…" : "Fetch"}<Icon name="arrow" />
             </button>
           </form>

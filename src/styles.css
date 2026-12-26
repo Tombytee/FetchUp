@@ -90,17 +90,10 @@ h1 { font-size: 20px; font-weight: 650; }
 .field > .icon { color: var(--muted); }
 .field input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 0 8px; font-size: 14px; user-select: text; }
 .fetch { min-width: 96px; position: relative; isolation: isolate; }
-/* Ice sits behind the label (z-index -1), so the text stays readable. */
-.ice { position: absolute; inset: -1px; z-index: -1; pointer-events: none; }
-.frost { position: absolute; inset: 0; border: 1px solid #dff3ff; border-radius: 6px; overflow: hidden; background: rgba(150,205,255,.22); animation: freeze 2.6s ease-out both; }
-.frost svg { width: 100%; height: 100%; fill: rgba(226,244,255,.8); }
-.icicle { position: absolute; top: calc(100% - 1px); width: 5px; background: #cfeaff; clip-path: polygon(0 0, 100% 0, 50% 100%); transform-origin: top; animation: drip 1.4s 1.4s ease-out both; }
-.shard { position: absolute; left: 50%; top: 50%; width: 9px; height: 11px; background: #dff3ff; clip-path: polygon(50% 0, 100% 75%, 0 100%); opacity: 0; animation: shatter .55s ease-out; }
-.refreeze .frost { animation-delay: .5s; }
-.refreeze .icicle { animation-delay: 1.9s; }
-@keyframes freeze { from { opacity: 0; clip-path: inset(0 50% 0 50%); } to { opacity: 1; clip-path: inset(0); } }
-@keyframes drip { from { transform: scaleY(0); } }
-@keyframes shatter { from { opacity: 1; transform: translate(-50%, -50%); } to { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) rotate(var(--turn)); } }
+/* The ice canvas sits behind the label (z-index -1), so the text stays readable. */
+.ice { position: absolute; left: -44px; top: -30px; z-index: -1; pointer-events: none; }
+.fetch.iced { text-shadow: 0 1px 2px rgba(25,15,80,.65); }
+.fetch.iced:disabled { opacity: 1; } /* keep the shatter at full strength while fetching */
 .options { display: flex; justify-content: space-between; align-items: center; padding: 10px 2px 14px; color: var(--muted); font-size: 12px; }
 .check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .toggle { appearance: none; width: 32px; height: 18px; border-radius: 99px; border: 1px solid var(--line-hi); position: relative; cursor: pointer; flex: none; }
