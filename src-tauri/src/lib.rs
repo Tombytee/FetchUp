@@ -64,12 +64,28 @@ async fn lookup(app: AppHandle, input: String, prereleases: bool) -> Result<Repo
     })
 }
 
+/// Opening a browser, file or folder can take seconds (cold start, SmartScreen, sleeping
+/// disk), so it runs off the UI thread, with COM ready as the Windows shell expects.
+async fn in_background(job: impl FnOnce() -> Result<(), AppError> + Send + 'static) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(windows)]
+        // SAFETY: initialises COM for this pool thread; repeat calls are harmless.
+        unsafe {
+            use windows_sys::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
+            CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32);
+        }
+        job()
+    })
+    .await
+    .map_err(|_| AppError::new("io", "Couldn't complete that action."))?
+}
+
 #[tauri::command]
-fn open_link(url: String) -> Result<(), AppError> {
+async fn open_link(url: String) -> Result<(), AppError> {
     if !url.starts_with("https://github.com/") {
         return Err(AppError::new("invalid", "Only GitHub links can be opened."));
     }
-    open::that_detached(url).map_err(|_| AppError::new("io", "Couldn't open your browser."))
+    in_background(move || open::that_detached(url).map_err(|_| AppError::new("io", "Couldn't open your browser."))).await
 }
 
 #[tauri::command]
@@ -83,8 +99,17 @@ fn download_list(app: AppHandle) -> Vec<downloads::Item> {
 }
 
 #[tauri::command]
-fn download_action(app: AppHandle, id: u64, action: String) -> Result<(), AppError> {
+async fn download_action(app: AppHandle, id: u64, action: String) -> Result<(), AppError> {
     match action.as_str() {
+        "open" => in_background(move || downloads::open_file(&app, id)).await,
+        "reveal" => in_background(move || downloads::reveal(&app, id)).await,
+        _ => change_download(&app, id, &action),
+    }
+}
+
+fn change_download(app: &AppHandle, id: u64, action: &str) -> Result<(), AppError> {
+    let app = app.clone();
+    match action {
         "pause" => downloads::pause(&app, id),
         "resume" => downloads::resume(&app, id),
         "cancel" => downloads::cancel(&app, id),
@@ -92,8 +117,6 @@ fn download_action(app: AppHandle, id: u64, action: String) -> Result<(), AppErr
             downloads::remove(&app, id);
             Ok(())
         }
-        "open" => downloads::open_file(&app, id),
-        "reveal" => downloads::reveal(&app, id),
         _ => Err(AppError::new("invalid", "Unknown download action.")),
     }
 }

@@ -11,11 +11,9 @@ interface Props {
   theme: Theme;
   setTheme: (t: Theme) => void;
   updater: Updater;
-  snow: boolean;
-  setSnow: (on: boolean) => void;
 }
 
-export default function SettingsDialog({ open, onClose, theme, setTheme, updater, snow, setSnow }: Props) {
+export default function SettingsDialog({ open, onClose, theme, setTheme, updater }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const { settings, status, busy } = updater;
 
@@ -50,18 +48,6 @@ export default function SettingsDialog({ open, onClose, theme, setTheme, updater
             ))}
           </div>
         </div>
-
-        <label className="setting">
-          <div>
-            <span>Winter effects</span>
-            <small>
-              {window.matchMedia("(prefers-reduced-motion: reduce)").matches
-                ? "Paused: Windows animation effects are turned off"
-                : "Snow that drifts away from your cursor. Click for a flurry."}
-            </small>
-          </div>
-          <input type="checkbox" className="toggle" checked={snow} onChange={(e) => setSnow(e.target.checked)} />
-        </label>
 
         {settings && (
           <>

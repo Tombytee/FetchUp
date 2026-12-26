@@ -11,6 +11,7 @@ import TitleBar from "./TitleBar";
 import logo from "./assets/logo.svg";
 import Icon from "./Icon";
 import Snow from "./Snow";
+import Ice from "./Ice";
 import DownloadsView from "./DownloadsView";
 import { useDownloads } from "./useDownloads";
 import { useSnow } from "./useSnow";
@@ -31,6 +32,7 @@ export default function App() {
   const [snow, setSnow] = useSnow();
   const downloads = useDownloads();
   const [view, setView] = useState<"fetch" | "downloads">("fetch");
+  const [cracks, setCracks] = useState(0);
   const active = downloads.items.filter((d) => d.state === "downloading").length;
   const showDownloads = () => setView("downloads");
 
@@ -53,6 +55,7 @@ export default function App() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    setCracks((n) => n + 1);
     if (!input.trim()) field.current?.focus();
     search(input, prereleases);
   };
@@ -135,6 +138,14 @@ export default function App() {
           <button className="btn ghost settings" onClick={() => setSettingsOpen(true)}><Icon name="gear" />Settings</button>
         </aside>
 
+        <div className="main">
+        <button
+          className="winter" aria-pressed={snow} aria-label="Winter effects"
+          title={snow ? "Turn off snow and ice" : "Turn on snow and ice"}
+          onClick={() => { setCracks(0); setSnow(!snow); }}
+        >
+          <Icon name="snow" />
+        </button>
         <div className="scroll">
           {view === "downloads" && <DownloadsView downloads={downloads} onOpenLink={open} linkError={error?.message ?? null} />}
           <div className="page" hidden={view !== "fetch"}>
@@ -158,7 +169,10 @@ export default function App() {
               <button type="button" className="tool" title="Paste" onClick={paste}><Icon name="clipboard" />Paste</button>
               <button type="button" className="tool" title="Clear" onClick={clear}><Icon name="close" />Clear</button>
             </div>
-            <button className="btn filled fetch" disabled={loading}>{loading ? "Fetching…" : "Fetch"}<Icon name="arrow" /></button>
+            <button className="btn filled fetch" disabled={loading}>
+              {snow && <Ice key={cracks} cracked={cracks > 0} />}
+              {loading ? "Fetching…" : "Fetch"}<Icon name="arrow" />
+            </button>
           </form>
 
           <div className="options">
@@ -217,11 +231,11 @@ export default function App() {
           </main>
           </div>
         </div>
+        </div>
       </div>
 
       <SettingsDialog
         open={settingsOpen} onClose={() => setSettingsOpen(false)} theme={theme} setTheme={setTheme} updater={updater}
-        snow={snow} setSnow={setSnow}
       />
     </div>
   );

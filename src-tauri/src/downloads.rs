@@ -284,16 +284,31 @@ pub fn open_file(app: &AppHandle, id: u64) -> Result<(), AppError> {
 pub fn reveal(app: &AppHandle, id: u64) -> Result<(), AppError> {
     let item = finished(app, id)?;
     #[cfg(windows)]
-    let result = {
-        use std::os::windows::process::CommandExt;
-        std::process::Command::new("explorer")
-            .raw_arg(format!("/select,\"{}\"", item.path.display()))
-            .spawn()
-            .map(|_| ())
-    };
+    let result = select_in_explorer(&item.path);
     #[cfg(not(windows))]
     let result = open::that_detached(item.path.parent().unwrap_or(&item.path));
     result.map_err(|_| fail("Couldn't open the folder."))
+}
+
+/// Asks the running Explorer to show the file, which is much quicker than starting explorer.exe.
+#[cfg(windows)]
+fn select_in_explorer(path: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: `wide` is NUL-terminated; the item list is checked for null and freed once.
+    unsafe {
+        let item = ILCreateFromPathW(wide.as_ptr());
+        if item.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let status = SHOpenFolderAndSelectItems(item, 0, std::ptr::null(), 0);
+        ILFree(item);
+        if status < 0 {
+            return Err(io::Error::from_raw_os_error(status));
+        }
+    }
+    Ok(())
 }
 
 /// Tags the file as coming from the internet, as browsers do, so SmartScreen still checks it.
