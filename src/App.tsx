@@ -11,7 +11,7 @@ import TitleBar from "./TitleBar";
 import logo from "./assets/logo.svg";
 import Icon from "./Icon";
 import Snow from "./Snow";
-import Ice from "./Ice";
+import FetchIce from "./FetchIce";
 import DownloadsView from "./DownloadsView";
 import { useDownloads } from "./useDownloads";
 import { useSnow } from "./useSnow";
@@ -170,7 +170,7 @@ export default function App() {
               <button type="button" className="tool" title="Clear" onClick={clear}><Icon name="close" />Clear</button>
             </div>
             <button className={`btn filled fetch${snow ? " iced" : ""}`} disabled={loading}>
-              {snow && <Ice strike={cracks} />}
+              {snow && <FetchIce strike={cracks} />}
               {loading ? "Fetching…" : "Fetch"}<Icon name="arrow" />
             </button>
           </form>
