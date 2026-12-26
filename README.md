@@ -1,163 +1,87 @@
 <div align="center">
 
-<img src="src/assets/logo.svg" width="120" alt="FetchUp icon">
+<img src="src/assets/logo.svg" width="96" alt="FetchUp icon">
 
 # FetchUp
 
-**Paste a GitHub repo. Get the right Windows download.**
+Paste a GitHub repository. Get the right Windows download.
 
-No more guessing which of 14 files is meant for your PC.
+[![Latest release](https://img.shields.io/github/v/release/Tombytee/FetchUp?style=flat-square&color=6651c2&label=release)](https://github.com/Tombytee/FetchUp/releases/latest)
+![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-6651c2?style=flat-square)
 
-[![Latest release](https://img.shields.io/github/v/release/Tombytee/FetchUp?style=flat-square&color=6a59bd&label=version)](https://github.com/Tombytee/FetchUp/releases/latest)
-[![Total downloads](https://img.shields.io/github/downloads/Tombytee/FetchUp/total?style=flat-square&color=6a59bd)](https://github.com/Tombytee/FetchUp/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/Tombytee/FetchUp/release.yml?style=flat-square&label=build)](https://github.com/Tombytee/FetchUp/actions)
-![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-4b37a8?style=flat-square)
+**[Download the latest version](https://github.com/Tombytee/FetchUp/releases/latest)**
 
-### [⬇️ Download the latest version](https://github.com/Tombytee/FetchUp/releases/latest)
+<br>
 
-[Why FetchUp](#-why-fetchup) •
-[Install](#-install) •
-[How to use](#-how-to-use) •
-[Updates](#-updates) •
-[Help](#-help) •
-[Build it yourself](#%EF%B8%8F-build-it-yourself)
+<img src="docs/screenshot.png" width="820" alt="FetchUp showing the Installer and Portable builds of a release">
 
 </div>
 
----
+## Overview
 
-## 💜 Why FetchUp
+Release pages often list many files with similar names. FetchUp reads the latest release of any public GitHub repository, checks your Windows version and processor, and puts the matching Installer and Portable builds first. All other files stay available below them.
 
-| | Feature | What you get |
-|:-:|---|---|
-| 🎯 | **Smart matching** | Checks your Windows version and processor, then shows the best Installer first and Portable second |
-| 📥 | **Download manager** | Live progress and speed, with pause, resume and retry |
-| 🛡️ | **File checking** | Verifies the SHA-256 checksum when GitHub provides one |
-| 🔄 | **Auto-updates** | New versions download in the background. You choose when to install |
-| 🎨 | **Your look** | Light, Dark or System theme, plus snowfall and an icy Fetch button, toggled by the ❄️ button |
-| 🔓 | **No account** | No sign-in and no token needed |
+## Features
 
-```mermaid
-flowchart LR
-    A[Paste a repo] --> B[Find latest release] --> C[Match your PC] --> D[Download]
-```
+- **Matched to your PC.** Detects x64, x86 and ARM64.
+- **Built-in downloads.** Live speed and progress, with pause, resume and retry.
+- **Checksum verification.** Checks SHA-256 when GitHub publishes it.
+- **Automatic updates.** New versions download in the background and install when you choose.
+- **Light, Dark and System themes**, with an optional winter effect.
+- **No account or token required.**
 
-## 📦 Install
+## Installation
 
-Open the [latest release](https://github.com/Tombytee/FetchUp/releases/latest) and pick **one** file under **Assets**:
+Download one of these from the [latest release](https://github.com/Tombytee/FetchUp/releases/latest):
 
-| File | Choose it if you want |
+| File | Use it when |
 |---|---|
-| **`FetchUp-…-Setup-x64.exe`** ⭐ Recommended | A normal install for your Windows account |
-| **`FetchUp-…-Portable-x64.exe`** | No installation. Double-click and run |
+| `FetchUp-x.y.z-Setup-x64.exe` | You want a normal installation (recommended) |
+| `FetchUp-x.y.z-Portable-x64.exe` | You want to run it without installing |
 
 > [!NOTE]
-> FetchUp is not code-signed, so Windows may show **"Windows protected your PC"**.
-> Click **More info**, then **Run anyway**.
+> FetchUp is not code-signed, so Windows may show "Windows protected your PC". Select **More info**, then **Run anyway**.
 
-## 🚀 How to use
+## Usage
 
-### 1. Find a release
+1. Paste `owner/repo` or a GitHub link and press **Enter**.
+2. Select **Download**. Files are saved to your Downloads folder.
+3. Open the **Downloads** tab to pause, resume, retry, install or locate a file.
 
-Paste either form and press **Enter**:
+Turn on **Include pre-releases** to see test versions. The snowflake button in the top-right corner switches the winter effect on or off.
 
-```text
-Tombytee/FetchUp
-https://github.com/Tombytee/FetchUp
-```
+## Troubleshooting
 
-Recent repositories stay in the sidebar. Turn on **Include pre-releases** to see early or test versions.
-
-### 2. Download
-
-Click **Download**. The file is saved to your Windows **Downloads** folder.
-
-Prefer your browser? Use **Download in browser instead**, or **Copy link** to share the file.
-
-### 3. Manage it in the Downloads tab
-
-| Button | What it does |
+| Problem | What to do |
 |---|---|
-| **Pause** / **Resume** | Stop now and continue later |
-| **Retry** | Try a failed or cancelled download again |
-| **Cancel** | Stop and delete the unfinished file |
-| **Install** / **Run** / **Open** | Open the finished file (supported types only) |
-| **Show in folder** | Find the file on your PC |
-| **Remove** / **Clear completed** | Tidy the list. Finished files stay on your PC |
+| The app does not open | Install [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) |
+| Repository not found | Check the spelling. Only public repositories work |
+| Rate limit reached | GitHub allows about 60 requests per hour per network. Try again later |
+| No files listed | The project has not published any release files |
+| Portable version cannot update | Move it to a folder you can write to, such as Desktop |
 
-## 🔄 Updates
+## Building from source
 
-FetchUp checks for new versions by itself. When one is ready:
-
-1. Click **Install Update**
-2. FetchUp restarts
-3. You see **You are updated** ✅
-
-Change how often it checks in **Settings**.
-
-## ❓ Help
-
-<details>
-<summary><b>The app doesn't open</b></summary>
-<br>
-
-FetchUp needs Microsoft WebView2. Windows 11 and up-to-date Windows 10 already have it. If yours doesn't, install it from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2/).
-</details>
-
-<details>
-<summary><b>"Repository not found"</b></summary>
-<br>
-
-Check the spelling. Only **public** repositories work.
-</details>
-
-<details>
-<summary><b>"Rate limit" message</b></summary>
-<br>
-
-GitHub allows about 60 lookups per hour from one network. Wait until the time FetchUp shows, then try again.
-</details>
-
-<details>
-<summary><b>A repository has no downloads</b></summary>
-<br>
-
-Some projects don't publish releases or Windows files. FetchUp can only show what the author uploaded.
-</details>
-
-<details>
-<summary><b>The portable version can't update</b></summary>
-<br>
-
-Move it to a folder you can save files in, such as Desktop or Documents.
-</details>
-
-## 🛠️ Build it yourself
-
-**Built with** Tauri 2 · Rust · React 19 · TypeScript · Vite
-
-You need [Node.js 22](https://nodejs.org), [Rust](https://rustup.rs) and the [Tauri prerequisites for Windows](https://tauri.app/start/prerequisites/).
+Requires [Node.js 22](https://nodejs.org), [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/). Built with Tauri 2, Rust, React 19 and TypeScript.
 
 ```bash
 git clone https://github.com/Tombytee/FetchUp.git
 cd FetchUp
 npm ci
-npm run tauri dev     # run while developing
-npm run tauri build   # make a release build
+npm run tauri dev      # development
+npm run tauri build    # release build
 ```
 
-Releases are built by [GitHub Actions](.github/workflows/release.yml) on every push. Version numbers are set automatically.
+GitHub Actions builds and publishes a release on every push. Version numbers are assigned automatically.
 
-## ⚠️ Stay safe
+## Safety
 
-FetchUp helps you download files, but it doesn't scan them or judge whether they're safe. A checksum only confirms the file arrived unchanged. Run software only from authors you trust.
+FetchUp does not scan files or judge whether they are safe. A matching checksum only confirms that a file arrived unchanged. Run software only from authors you trust.
 
 ---
 
 <div align="center">
 
-**Found a bug or have an idea?** [Open an issue](https://github.com/Tombytee/FetchUp/issues)
-
-If FetchUp saved you some time, give it a ⭐
+[Report a bug or suggest a feature](https://github.com/Tombytee/FetchUp/issues)
 
 </div>
