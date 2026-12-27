@@ -176,4 +176,8 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
 .dl-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .dl-actions .btn { height: 30px; padding: 0 10px; font-size: 12px; }
 .dl progress { width: 100%; }
+.btn.done, .btn.done:hover:not(:disabled) { background: transparent; border: 1px solid var(--good); color: var(--good); }
+.btn.failed, .btn.failed:hover:not(:disabled) { background: transparent; border: 1px solid var(--error); color: var(--error); }
+.dl-status { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.status-badge.warn { color: var(--error); }
 .bad-text { color: var(--error); }

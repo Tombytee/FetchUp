@@ -23,7 +23,7 @@ export interface Settings { auto_check: boolean; interval_hours: number; last_ch
 export interface Download {
   id: number; name: string; url: string; size: number; received: number; speed: number;
   state: "downloading" | "paused" | "completed" | "failed" | "cancelled";
-  error: string | null; path: string; verified: boolean; missing: boolean;
+  error: string | null; path: string; mismatch: boolean; verified: boolean; missing: boolean;
   action: "install" | "run" | "open" | "none";
 }
 export type DownloadAction = "pause" | "resume" | "cancel" | "remove" | "open" | "reveal";

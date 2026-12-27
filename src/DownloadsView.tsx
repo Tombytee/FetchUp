@@ -26,7 +26,7 @@ function status(d: Download) {
     case "failed": return d.error;
     case "completed":
       if (d.missing) return "File moved or deleted";
-      return `${bytes(d.size)} · ${d.verified ? "SHA-256 verified" : "No published checksum"}`;
+      return d.verified ? bytes(d.size) : `${bytes(d.size)} · No published checksum`;
   }
 }
 
@@ -54,7 +54,13 @@ function Item({ d, downloads, onOpenLink }: { d: Download; downloads: Downloads;
         </div>
       </div>
       {unfinished && d.state !== "cancelled" && <progress max={d.size || 1} value={d.received} />}
-      <span className={`mono ${d.state === "failed" || d.missing ? "bad-text" : ""}`}>{status(d)}</span>
+      <div className="dl-status">
+        {d.state === "completed" && d.verified && !d.missing && (
+          <span className="status-badge" title="Matches the published SHA-256">Verified ✓</span>
+        )}
+        {d.state === "failed" && d.mismatch && <span className="status-badge warn">⚠ SHA-256 mismatch</span>}
+        <span className={`mono ${d.state === "failed" || d.missing ? "bad-text" : ""}`}>{status(d)}</span>
+      </div>
     </div>
   );
 }

@@ -12,10 +12,22 @@ interface Props {
 export default function DownloadButton({ asset, download, className, onDownload, onShow }: Props) {
   const running = download?.state === "downloading" || download?.state === "paused";
   const percent = download && download.size > 0 ? Math.floor((download.received / download.size) * 100) : 0;
-  const label = !running ? "Download" : download.state === "paused" ? `Paused ${percent}%` : `${percent}% · View`;
+  const done = download?.state === "completed" && !download.missing;
+  const failed = download?.state === "failed";
+  const label =
+    running ? (download.state === "paused" ? `Paused ${percent}%` : `${percent}% · View`)
+    : done ? "Downloaded ✓"
+    : failed ? "Failed · View"
+    : "Download";
+  // Anything already in the list opens it, so a second click can't fetch the file twice.
+  const show = running || done || failed;
   return (
-    <button className={className} onClick={() => (running ? onShow() : onDownload(asset))}>
-      <Icon name="download" />{label}
+    <button
+      className={`${className}${done ? " done" : ""}${failed ? " failed" : ""}`}
+      title={show ? "Open the Downloads tab" : undefined}
+      onClick={() => (show ? onShow() : onDownload(asset))}
+    >
+      {!done && <Icon name="download" />}{label}
     </button>
   );
 }

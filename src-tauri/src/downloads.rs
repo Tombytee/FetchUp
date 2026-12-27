@@ -1,18 +1,21 @@
-//! In-app download manager: pause, resume, retry and SHA-256 checks.
+//! In-app download manager: parallel connections, pause, resume, retry and SHA-256 checks.
 //!
 //! Every run of a download has a generation number. Pausing or cancelling bumps it, and a
 //! worker writes to disk only while holding the lock with a matching generation, so a
 //! slow, outdated worker can never touch a file that a newer run owns.
 use crate::github::{self, AppError};
-use reqwest::{header, StatusCode};
+use reqwest::{header, Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
-    time::{Instant, SystemTime, UNIX_EPOCH},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex, MutexGuard,
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -36,6 +39,26 @@ pub enum Action {
     None,
 }
 
+/// Large files are split between this many connections at most.
+const CONNECTIONS: u64 = 8;
+/// ...but never into pieces smaller than this.
+const MIN_PART: u64 = 4 << 20;
+
+/// One slice of a file: bytes `start..end`, of which `start..next` are on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Part {
+    start: u64,
+    next: u64,
+    end: u64,
+}
+
+fn split(size: u64) -> Vec<Part> {
+    let count = (size / MIN_PART).clamp(1, CONNECTIONS);
+    (0..count)
+        .map(|i| Part { start: size * i / count, next: size * i / count, end: size * (i + 1) / count })
+        .collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Item {
     pub id: u64,
@@ -49,9 +72,15 @@ pub struct Item {
     pub path: PathBuf,
     pub sha256: Option<String>,
     pub verified: bool,
+    /// The last attempt did not match the published SHA-256.
+    #[serde(default)]
+    pub mismatch: bool,
     pub action: Action,
     #[serde(default)]
     pub missing: bool,
+    /// Empty for single-connection downloads.
+    #[serde(default)]
+    parts: Vec<Part>,
     #[serde(skip)]
     generation: u64,
 }
@@ -61,6 +90,19 @@ impl Item {
         let mut name = self.path.clone().into_os_string();
         name.push(format!(".{}.part", self.id));
         name.into()
+    }
+
+    /// How much of the file is safely on disk.
+    fn on_disk(&mut self) -> u64 {
+        let length = fs::metadata(self.part()).map(|m| m.len()).unwrap_or(0);
+        if self.parts.is_empty() {
+            return length;
+        }
+        if length != self.size {
+            self.parts.clear(); // the partial file is gone or damaged: start over
+            return 0;
+        }
+        self.parts.iter().map(|p| p.next - p.start).sum()
     }
 }
 
@@ -92,8 +134,17 @@ fn save(app: &AppHandle, items: &[Item]) {
     }
 }
 
+/// Marks finished files that have since been moved or deleted.
+fn current(items: &[Item]) -> Vec<Item> {
+    let mut items = items.to_vec();
+    for item in &mut items {
+        item.missing = item.state == State::Completed && !item.path.is_file();
+    }
+    items
+}
+
 fn emit(app: &AppHandle, items: &[Item]) {
-    let _ = app.emit("downloads", items);
+    let _ = app.emit("downloads", current(items));
 }
 
 /// Restores the list at startup. Interrupted downloads come back paused.
@@ -106,18 +157,14 @@ pub fn load(app: &AppHandle) {
             item.state = State::Paused;
         }
         if matches!(item.state, State::Paused | State::Failed) {
-            item.received = fs::metadata(item.part()).map(|m| m.len()).unwrap_or(0);
+            item.received = item.on_disk();
         }
     }
     *lock(app) = items;
 }
 
 pub fn list(app: &AppHandle) -> Vec<Item> {
-    let mut items = lock(app).clone();
-    for item in &mut items {
-        item.missing = item.state == State::Completed && !item.path.is_file();
-    }
-    items
+    current(&lock(app))
 }
 
 /// Keeps a release asset name safe to use as a Windows file name.
@@ -184,7 +231,7 @@ pub fn start(app: &AppHandle, url: String, name: String, size: u64, sha256: Opti
         action: action_for(&name),
         name,
         received: 0, speed: 0, state: State::Downloading, error: None,
-        verified: false, missing: false, generation: 0,
+        verified: false, mismatch: false, missing: false, parts: Vec::new(), generation: 0,
     });
     save(app, &items);
     emit(app, &items);
@@ -220,7 +267,8 @@ pub fn resume(app: &AppHandle, id: u64) -> Result<(), AppError> {
             i.generation += 1;
             i.state = State::Downloading;
             i.error = None;
-            i.received = fs::metadata(i.part()).map(|m| m.len()).unwrap_or(0);
+            i.mismatch = false;
+            i.received = i.on_disk();
             run = Some(i.generation);
         }
     })?;
@@ -236,6 +284,7 @@ pub fn cancel(app: &AppHandle, id: u64) -> Result<(), AppError> {
             i.generation += 1;
             i.state = State::Cancelled;
             (i.received, i.speed, i.error) = (0, 0, None);
+            i.parts.clear();
             let _ = fs::remove_file(i.part());
         }
     })
@@ -356,55 +405,241 @@ fn range_start(value: &str) -> Option<u64> {
     value.strip_prefix("bytes ")?.split('-').next()?.parse().ok()
 }
 
-async fn transfer(app: &AppHandle, id: u64, generation: u64) -> Result<(), AppError> {
-    let Some((url, part, size)) = if_current(app, id, generation, |i, _| (i.url.clone(), i.part(), i.size)) else {
-        return Ok(());
-    };
-    let offline = |_| AppError::new("network", "Connection lost. Retry to continue.");
-    let have = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
-    let complete = size > 0 && have == size;
+fn offline(_: reqwest::Error) -> AppError {
+    AppError::new("network", "Connection lost. Retry to continue.")
+}
 
-    if !complete {
-        let client = github::client(&app.package_info().version.to_string())?;
-        let mut request = client.get(&url);
-        if have > 0 && have < size {
-            request = request.header(header::RANGE, format!("bytes={have}-"));
-        }
-        let mut res = request.send().await.map_err(offline)?;
-        let resumed = res.status() == StatusCode::PARTIAL_CONTENT
-            && res.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).and_then(range_start) == Some(have);
-        if !resumed && res.status() != StatusCode::OK {
-            return Err(AppError::new("server", format!("Download failed (HTTP {}).", res.status().as_u16())));
-        }
+/// Asks for the rest of one part. `None` means the server ignores ranges.
+async fn request_part(client: &Client, url: &str, p: Part, size: u64) -> Result<Option<Response>, AppError> {
+    let range = format!("bytes={}-{}", p.next, p.end - 1);
+    let res = client.get(url).header(header::RANGE, range).send().await.map_err(offline)?;
+    if res.status() == StatusCode::OK {
+        return Ok(None);
+    }
+    let header = res.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).unwrap_or("");
+    let matches = range_start(header) == Some(p.next) && header.ends_with(&format!("/{size}"));
+    if res.status() != StatusCode::PARTIAL_CONTENT || !matches {
+        return Err(AppError::new("server", format!("Download failed (HTTP {}).", res.status().as_u16())));
+    }
+    Ok(Some(res))
+}
 
-        // Open (and possibly truncate) only while this worker still owns the file.
-        let opened = if_current(app, id, generation, |i, _| {
-            i.received = if resumed { have } else { 0 };
-            OpenOptions::new().create(true).write(true).append(resumed).truncate(!resumed).open(&part)
-        });
-        let Some(file) = opened else { return Ok(()) };
-        let mut file = file.map_err(disk)?;
+#[derive(Clone)]
+struct Job {
+    app: AppHandle,
+    id: u64,
+    generation: u64,
+    client: Client,
+    url: String,
+    path: PathBuf,
+    size: u64,
+}
 
-        let (mut tick, mut bytes) = (Instant::now(), 0u64);
+impl Job {
+    fn part(&self, k: usize) -> Option<Part> {
+        if_current(&self.app, self.id, self.generation, |i, _| i.parts.get(k).copied()).flatten()
+    }
+
+    /// Writes one response into its slice. Returns early if paused or cancelled.
+    async fn receive(&self, k: usize, mut res: Response) -> Result<(), AppError> {
+        let Some(start) = self.part(k) else { return Ok(()) };
+        let mut file = OpenOptions::new().write(true).open(&self.path).map_err(disk)?;
+        file.seek(SeekFrom::Start(start.next)).map_err(disk)?;
         while let Some(chunk) = res.chunk().await.map_err(offline)? {
-            let elapsed = tick.elapsed().as_secs_f64();
-            let report = elapsed >= 0.25;
-            bytes += chunk.len() as u64;
-            let written = if_current(app, id, generation, |i, _| {
-                file.write_all(&chunk)?;
-                i.received += chunk.len() as u64;
-                if report {
-                    i.speed = (bytes as f64 / elapsed) as u64;
-                }
-                Ok::<_, io::Error>(())
+            let written = if_current(&self.app, self.id, self.generation, |i, _| {
+                let p = &mut i.parts[k];
+                let take = chunk.len().min((p.end - p.next) as usize);
+                file.write_all(&chunk[..take])?;
+                p.next += take as u64;
+                i.received += take as u64;
+                Ok::<_, io::Error>(p.next < p.end)
             });
-            let Some(written) = written else { return Ok(()) };
-            written.map_err(disk)?;
-            if report {
-                (tick, bytes) = (Instant::now(), 0);
-                emit(app, &lock(app));
+            match written {
+                Some(Ok(true)) => {}
+                Some(Err(e)) => return Err(disk(e)),
+                _ => return Ok(()),
             }
         }
+        Ok(())
+    }
+
+    /// Finishes one part, reconnecting after drops. Gives up after four tries without progress.
+    async fn fetch(&self, k: usize, mut first: Option<Response>) -> Result<(), AppError> {
+        let mut tries = 0;
+        loop {
+            let Some(before) = self.part(k).filter(|p| p.next < p.end) else { return Ok(()) };
+            let outcome = match first.take() {
+                Some(res) => self.receive(k, res).await,
+                None => match request_part(&self.client, &self.url, before, self.size).await {
+                    Ok(Some(res)) => self.receive(k, res).await,
+                    Ok(None) => Err(AppError::new("server", "The server stopped allowing partial downloads.")),
+                    Err(e) => Err(e),
+                },
+            };
+            let Some(after) = self.part(k).filter(|p| p.next < p.end) else { return outcome };
+            tries = if after.next > before.next { 0 } else { tries + 1 };
+            if tries >= 4 {
+                return Err(outcome.err().unwrap_or_else(|| AppError::new("network", "Connection lost. Retry to continue.")));
+            }
+            let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(Duration::from_millis(400 * tries))).await;
+        }
+    }
+}
+
+/// Publishes progress and saves part positions while `busy` says work is running.
+async fn report(job: &Job, busy: impl Fn() -> bool) {
+    let (mut tick, mut last) = (Instant::now(), None);
+    while busy() {
+        let _ = tauri::async_runtime::spawn_blocking(|| std::thread::sleep(Duration::from_millis(100))).await;
+        let elapsed = tick.elapsed().as_secs_f64();
+        if elapsed < 0.3 {
+            continue;
+        }
+        let alive = if_current(&job.app, job.id, job.generation, |i, _| {
+            if let Some(last) = last {
+                i.speed = (i.received.saturating_sub(last) as f64 / elapsed) as u64;
+            }
+            last = Some(i.received);
+        });
+        if alive.is_none() {
+            return;
+        }
+        let items = lock(&job.app);
+        save(&job.app, &items);
+        emit(&job.app, &items);
+        tick = Instant::now();
+    }
+}
+
+/// Downloads all parts at once. `false` means the server can't do it, so use one stream.
+async fn parallel(job: &Job) -> Result<bool, AppError> {
+    let planned = if_current(&job.app, job.id, job.generation, |i, _| {
+        if i.parts.is_empty() {
+            i.parts = split(job.size);
+            i.received = 0;
+        }
+        i.parts.clone()
+    });
+    let Some(parts) = planned else { return Ok(true) };
+    {
+        let items = lock(&job.app);
+        save(&job.app, &items); // positions are on record before the file is sized
+    }
+    let file = OpenOptions::new().create(true).write(true).truncate(false).open(&job.path).map_err(disk)?;
+    file.set_len(job.size).map_err(disk)?;
+    drop(file);
+
+    let pending: Vec<usize> = (0..parts.len()).filter(|&k| parts[k].next < parts[k].end).collect();
+    let Some(&lead) = pending.first() else { return Ok(true) };
+    // The first answer tells us whether ranges work before opening more connections.
+    let Some(first) = request_part(&job.client, &job.url, parts[lead], job.size).await? else { return Ok(false) };
+
+    let running = Arc::new(AtomicUsize::new(pending.len()));
+    let mut first = Some(first);
+    let workers: Vec<_> = pending
+        .into_iter()
+        .map(|k| {
+            let (job, running, response) = (job.clone(), running.clone(), first.take());
+            let task = tauri::async_runtime::spawn(async move {
+                let result = job.fetch(k, response).await;
+                running.fetch_sub(1, Ordering::SeqCst);
+                result
+            });
+            (k, task)
+        })
+        .collect();
+    report(job, || running.load(Ordering::SeqCst) > 0).await;
+    let mut failed = Vec::new();
+    for (k, task) in workers {
+        if !matches!(task.await, Ok(Ok(()))) {
+            failed.push(k);
+        }
+    }
+    // A host that limits connections gets the leftovers one at a time.
+    for k in failed {
+        job.fetch(k, None).await?;
+    }
+    Ok(true)
+}
+
+/// One connection, continuing from the partial file when the server allows it.
+async fn single(job: &Job) -> Result<(), AppError> {
+    let have = fs::metadata(&job.path).map(|m| m.len()).unwrap_or(0);
+    if job.size > 0 && have == job.size {
+        return Ok(());
+    }
+    let mut request = job.client.get(&job.url);
+    if have > 0 && have < job.size {
+        request = request.header(header::RANGE, format!("bytes={have}-"));
+    }
+    let mut res = request.send().await.map_err(offline)?;
+    let resumed = res.status() == StatusCode::PARTIAL_CONTENT
+        && res.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).and_then(range_start) == Some(have);
+    if !resumed && res.status() != StatusCode::OK {
+        return Err(AppError::new("server", format!("Download failed (HTTP {}).", res.status().as_u16())));
+    }
+
+    // Open (and possibly truncate) only while this worker still owns the file.
+    let opened = if_current(&job.app, job.id, job.generation, |i, _| {
+        i.received = if resumed { have } else { 0 };
+        OpenOptions::new().create(true).write(true).append(resumed).truncate(!resumed).open(&job.path)
+    });
+    let Some(file) = opened else { return Ok(()) };
+    let mut file = file.map_err(disk)?;
+
+    let (mut tick, mut bytes) = (Instant::now(), 0u64);
+    while let Some(chunk) = res.chunk().await.map_err(offline)? {
+        let elapsed = tick.elapsed().as_secs_f64();
+        let due = elapsed >= 0.25;
+        bytes += chunk.len() as u64;
+        let written = if_current(&job.app, job.id, job.generation, |i, _| {
+            file.write_all(&chunk)?;
+            i.received += chunk.len() as u64;
+            if due {
+                i.speed = (bytes as f64 / elapsed) as u64;
+            }
+            Ok::<_, io::Error>(())
+        });
+        let Some(written) = written else { return Ok(()) };
+        written.map_err(disk)?;
+        if due {
+            (tick, bytes) = (Instant::now(), 0);
+            emit(&job.app, &lock(&job.app));
+        }
+    }
+    Ok(())
+}
+
+async fn transfer(app: &AppHandle, id: u64, generation: u64) -> Result<(), AppError> {
+    let Some((url, part, size, resumable)) = if_current(app, id, generation, |i, _| {
+        i.on_disk(); // drops part positions that no longer match the file
+        (i.url.clone(), i.part(), i.size, !i.parts.is_empty())
+    }) else {
+        return Ok(());
+    };
+    let client = github::download_client(&app.package_info().version.to_string())?;
+    let job = Job { app: app.clone(), id, generation, client, url, path: part.clone(), size };
+
+    let fresh = fs::metadata(&part).map(|m| m.len()).unwrap_or(0) == 0;
+    if resumable || (fresh && size >= 2 * MIN_PART) {
+        if !parallel(&job).await? {
+            if_current(app, id, generation, |i, _| {
+                i.parts.clear();
+                i.received = 0;
+                let _ = fs::remove_file(&part);
+            });
+            single(&job).await?;
+        }
+    } else {
+        single(&job).await?;
+    }
+
+    // Stop here if paused or cancelled; never accept a file with holes in it.
+    let Some(whole) = if_current(app, id, generation, |i, _| i.parts.iter().all(|p| p.next >= p.end)) else {
+        return Ok(());
+    };
+    if !whole {
+        return Err(AppError::new("network", "The download is incomplete. Retry to continue."));
     }
 
     let got = fs::metadata(&part).map(|m| m.len()).map_err(disk)?;
@@ -427,7 +662,12 @@ async fn transfer(app: &AppHandle, id: u64, generation: u64) -> Result<(), AppEr
             .map_err(|_| fail("Couldn't verify the file."))?
             .map_err(disk)?;
         if !actual.eq_ignore_ascii_case(want) {
-            if_current(app, id, generation, |_, _| fs::remove_file(&part));
+            if_current(app, id, generation, |i, _| {
+                i.mismatch = true;
+                i.received = 0;
+                i.parts.clear();
+                fs::remove_file(&part)
+            });
             return Err(AppError::new("server", "SHA-256 check failed, so the file was deleted."));
         }
     }
@@ -483,6 +723,16 @@ mod tests {
         fs::write(dir.join("a.exe"), "x").unwrap();
         assert_eq!(free_path(&dir, "a.exe", &[dir.join("a (1).exe")]), dir.join("a (2).exe"));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn parts_cover_the_file_exactly() {
+        for size in [8 << 20, (8 << 20) + 7, 1 << 30] {
+            let parts = split(size);
+            assert!(parts.len() >= 2 && parts.len() as u64 <= CONNECTIONS);
+            assert_eq!((parts[0].start, parts.last().unwrap().end), (0, size));
+            assert!(parts.windows(2).all(|w| w[0].end == w[1].start));
+        }
     }
 
     #[test]

@@ -183,6 +183,7 @@ pub fn run() {
         .manage(downloads::Downloads::default())
         .setup(|app| {
             updater::remove_old_portable();
+            updater::remove_old_installers(app.handle());
             downloads::load(app.handle());
             let handle = app.handle().clone();
             if settings::load(&handle).auto_check {

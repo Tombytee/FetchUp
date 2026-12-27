@@ -270,9 +270,57 @@ pub fn remove_old_portable() {
     });
 }
 
+/// True for a FetchUp installer or portable exe of the running version or an older one.
+fn is_spent_installer(name: &str, current: &Version) -> bool {
+    name.strip_prefix("FetchUp-")
+        .and_then(|n| n.strip_suffix("-Setup-x64.exe").or_else(|| n.strip_suffix("-Portable-x64.exe")))
+        .and_then(|v| Version::parse(v).ok())
+        .is_some_and(|v| v <= *current)
+}
+
+/// Deletes spent installers and returns how many could not be removed yet.
+fn sweep(dir: &std::path::Path, current: &Version) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries
+        .flatten()
+        .filter(|e| e.file_name().to_str().is_some_and(|n| is_spent_installer(n, current)))
+        .filter(|e| fs::remove_file(e.path()).is_err())
+        .count()
+}
+
+/// Cleans FetchUp's own `updates` cache only, never the user's Downloads folder.
+/// The installer that just relaunched the app can stay locked for a while, so retry.
+pub fn remove_old_installers(app: &AppHandle) {
+    let Ok(dir) = data_dir(app).map(|d| d.join("updates")) else { return };
+    let current = app.package_info().version.clone();
+    std::thread::spawn(move || {
+        for _ in 0..30 {
+            if sweep(&dir, &current) == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cleanup_removes_only_spent_installers() {
+        let dir = std::env::temp_dir().join(format!("fetchup-sweep-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let spent = ["FetchUp-0.9.0-Setup-x64.exe", "FetchUp-0.10.0-Portable-x64.exe"];
+        let kept = ["FetchUp-0.11.0-Setup-x64.exe", "Other-0.1.0-Setup-x64.exe", "FetchUp-0.9.0-Setup-x64.part", "notes.txt"];
+        for name in spent.iter().chain(&kept) {
+            fs::write(dir.join(name), "x").unwrap();
+        }
+        assert_eq!(sweep(&dir, &Version::parse("0.10.0").unwrap()), 0);
+        assert!(spent.iter().all(|n| !dir.join(n).exists()));
+        assert!(kept.iter().all(|n| dir.join(n).exists()));
+        fs::remove_dir_all(dir).unwrap();
+    }
 
     #[test]
     fn only_strictly_newer_versions_update() {

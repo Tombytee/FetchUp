@@ -38,10 +38,23 @@ pub struct Release {
 }
 
 pub fn client(version: &str) -> Result<Client, AppError> {
+    finish(builder(version))
+}
+
+/// For file downloads: HTTP/1.1, so every parallel part really gets its own connection.
+pub fn download_client(version: &str) -> Result<Client, AppError> {
+    finish(builder(version).http1_only())
+}
+
+fn builder(version: &str) -> reqwest::ClientBuilder {
     Client::builder()
         .user_agent(format!("FetchUp/{version}"))
         .connect_timeout(Duration::from_secs(10))
         .read_timeout(Duration::from_secs(30))
+}
+
+fn finish(builder: reqwest::ClientBuilder) -> Result<Client, AppError> {
+    builder
         .build()
         .map_err(|e| AppError::new("network", format!("Could not start networking: {e}")))
 }

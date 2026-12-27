@@ -10,7 +10,10 @@ export function useDownloads() {
     let alive = true;
     const unlisten = listen<Download[]>("downloads", (e) => setItems(e.payload));
     unlisten.then(() => api.listDownloads()).then((list) => alive && setItems(list));
-    return () => { alive = false; unlisten.then((f) => f()); };
+    // Files can be deleted while the app is in the background.
+    const recheck = () => api.listDownloads().then((list) => alive && setItems(list));
+    window.addEventListener("focus", recheck);
+    return () => { alive = false; window.removeEventListener("focus", recheck); unlisten.then((f) => f()); };
   }, []);
 
   const run = (job: Promise<void>) => {
