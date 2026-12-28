@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type ApiError, type Result, type SystemInfo } from "./api";
 import { useTheme } from "./useTheme";
 import { useHistory } from "./history";
@@ -13,8 +13,11 @@ import Icon from "./Icon";
 import Snow from "./Snow";
 import FetchIce from "./FetchIce";
 import DownloadsView from "./DownloadsView";
+import AboutView from "./AboutView";
 import { useDownloads } from "./useDownloads";
 import { useSnow } from "./useSnow";
+
+type View = "fetch" | "downloads" | "about";
 
 export default function App() {
   const [theme, setTheme] = useTheme();
@@ -31,10 +34,20 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [snow, setSnow] = useSnow();
   const downloads = useDownloads();
-  const [view, setView] = useState<"fetch" | "downloads">("fetch");
+  const [view, setView] = useState<View>("fetch");
+  const [aboutSeen, setAboutSeen] = useState(false); // keeps a half-written report while you browse
+  const scroller = useRef<HTMLDivElement>(null);
+  const scrolled = useRef<Partial<Record<View, number>>>({});
   const [cracks, setCracks] = useState(0);
   const active = downloads.items.filter((d) => d.state === "downloading").length;
-  const showDownloads = () => setView("downloads");
+  const go = (next: View) => {
+    scrolled.current[view] = scroller.current?.scrollTop ?? 0;
+    if (next === "about") setAboutSeen(true);
+    setView(next);
+  };
+  const showDownloads = () => go("downloads");
+  // Each view keeps its own scroll position.
+  useLayoutEffect(() => { scroller.current!.scrollTop = scrolled.current[view] ?? 0; }, [view]);
 
   useEffect(() => { api.appInfo().then(setInfo); }, []);
 
@@ -109,12 +122,15 @@ export default function App() {
           </div>
 
           <nav className="tabs" aria-label="Views">
-            <button aria-current={view === "fetch" ? "page" : undefined} onClick={() => setView("fetch")}>
+            <button aria-current={view === "fetch" ? "page" : undefined} onClick={() => go("fetch")}>
               <Icon name="repo" />Fetch
             </button>
             <button aria-current={view === "downloads" ? "page" : undefined} onClick={showDownloads}>
               <Icon name="download" />Downloads
               {active > 0 && <span className="count">{active}</span>}
+            </button>
+            <button aria-current={view === "about" ? "page" : undefined} onClick={() => go("about")}>
+              <Icon name="user" />About
             </button>
           </nav>
 
@@ -126,7 +142,7 @@ export default function App() {
             {history.items.length === 0 && <p>Repos you fetch show up here.</p>}
             {history.items.map((repo) => (
               <span className={`repo ${result?.repo === repo ? "active" : ""}`} key={repo}>
-                <button title={repo} onClick={() => { setView("fetch"); setInput(repo); search(repo, prereleases); }}>
+                <button title={repo} onClick={() => { go("fetch"); setInput(repo); search(repo, prereleases); }}>
                   <Icon name="repo" /><span>{repo}</span>
                 </button>
                 <button className="remove" aria-label={`Remove ${repo}`} onClick={() => history.remove(repo)}>×</button>
@@ -146,8 +162,14 @@ export default function App() {
         >
           <Icon name="snow" />
         </button>
-        <div className="scroll">
+        <div className="scroll" ref={scroller}>
           {view === "downloads" && <DownloadsView downloads={downloads} onOpenLink={open} linkError={error?.message ?? null} />}
+          {aboutSeen && info && (
+            <AboutView
+              hidden={view !== "about"}
+              environment={[`FetchUp ${info[0]}`, os ?? info[1].os, `CPU ${info[1].arch}`]}
+            />
+          )}
           <div className="page" hidden={view !== "fetch"}>
             <div className="hero">
               <h1>Fetch a release</h1>

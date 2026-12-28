@@ -80,10 +80,23 @@ async fn in_background(job: impl FnOnce() -> Result<(), AppError> + Send + 'stat
     .map_err(|_| AppError::new("io", "Couldn't complete that action."))?
 }
 
+/// The developer's profiles shown on the About page (src/developer.ts).
+const PROFILE_LINKS: [&str; 4] = [
+    "https://www.instagram.com/im.xubhh/",
+    "https://www.threads.com/@tombytee",
+    "https://x.com/Tombytee",
+    "https://youtube.com/@tom-bytee?si=EruP5ilb7CCxVFnC",
+];
+
+/// GitHub pages, plus those exact profile addresses. Nothing else leaves the app.
+fn may_open(url: &str) -> bool {
+    url.starts_with("https://github.com/") || PROFILE_LINKS.contains(&url)
+}
+
 #[tauri::command]
 async fn open_link(url: String) -> Result<(), AppError> {
-    if !url.starts_with("https://github.com/") {
-        return Err(AppError::new("invalid", "Only GitHub links can be opened."));
+    if !may_open(&url) {
+        return Err(AppError::new("invalid", "That link can't be opened from FetchUp."));
     }
     in_background(move || open::that_detached(url).map_err(|_| AppError::new("io", "Couldn't open your browser."))).await
 }
@@ -210,4 +223,25 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to start FetchUp");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_about_link_can_be_opened() {
+        let shown = include_str!("../../src/developer.ts");
+        let links: Vec<&str> = shown.split('"').filter(|s| s.starts_with("https://") && !s.contains("i.ibb.co")).collect();
+        assert!(links.len() >= 6);
+        assert!(links.iter().all(|url| may_open(url)), "{links:?}");
+        assert!(PROFILE_LINKS.iter().all(|url| links.contains(url)));
+    }
+
+    #[test]
+    fn other_addresses_stay_blocked() {
+        for url in ["https://example.com/", "http://github.com/a", "https://github.com.evil.test/", "https://x.com/someone", "file:///C:/x.exe"] {
+            assert!(!may_open(url), "{url}");
+        }
+    }
 }
