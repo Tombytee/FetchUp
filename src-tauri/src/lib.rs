@@ -8,7 +8,8 @@ mod updater;
 use github::AppError;
 use serde::Serialize;
 use std::time::Duration;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_dialog::DialogExt;
 
 #[derive(Serialize)]
 struct ReleaseView {
@@ -36,18 +37,24 @@ fn app_info(app: AppHandle) -> (String, system::SystemInfo) {
 async fn lookup(app: AppHandle, input: String, prereleases: bool) -> Result<RepoResult, AppError> {
     let (owner, repo) = github::parse_repo(&input)?;
     let client = github::client(&app.package_info().version.to_string())?;
+    // Ask for the latest release while the list loads, instead of one after the other.
+    let latest = (!prereleases).then(|| {
+        let (client, owner, repo) = (client.clone(), owner.clone(), repo.clone());
+        tauri::async_runtime::spawn(async move { github::latest(&client, &owner, &repo).await })
+    });
     let list = github::releases(&client, &owner, &repo).await?;
     let has_prerelease = list.iter().any(|r| r.prerelease);
 
-    let chosen = if prereleases {
-        list.into_iter().next()
-    } else if let Some(stable) = github::latest(&client, &owner, &repo).await {
-        Some(stable)
-    } else {
-        // No stable release (or /latest failed): newest stable, else newest pre-release.
-        let index = list.iter().position(|r| !r.prerelease).unwrap_or(0);
-        list.into_iter().nth(index)
+    let stable = match latest {
+        Some(task) => task.await.ok().flatten(),
+        None => None,
     };
+    let chosen = stable.or_else(|| {
+        // Pre-releases wanted: simply the newest. Otherwise (no stable release, or /latest
+        // failed): newest stable, else newest pre-release.
+        let index = if prereleases { 0 } else { list.iter().position(|r| !r.prerelease).unwrap_or(0) };
+        list.into_iter().nth(index)
+    });
     let release = chosen.ok_or_else(|| AppError::new("no_releases", "This repository has no published releases yet."))?;
 
     Ok(RepoResult {
@@ -170,6 +177,60 @@ fn save_settings(app: AppHandle, auto_check: bool, interval_hours: u32) -> Resul
     .map_err(|_| AppError::new("io", "Couldn't save your settings."))
 }
 
+fn change_settings(app: &AppHandle, change: impl FnOnce(&mut settings::Settings)) -> Result<settings::Settings, AppError> {
+    settings::update(app, change).map_err(|_| AppError::new("io", "Couldn't save your settings."))
+}
+
+#[tauri::command]
+fn set_auto_paste(app: AppHandle, on: bool) -> Result<settings::Settings, AppError> {
+    change_settings(&app, |s| s.auto_paste = on)
+}
+
+#[tauri::command]
+fn download_folder(app: AppHandle) -> String {
+    settings::download_dir(&app).map(|d| d.display().to_string()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn reset_download_folder(app: AppHandle) -> Result<settings::Settings, AppError> {
+    change_settings(&app, |s| s.download_dir = None)
+}
+
+/// Shows the Windows folder picker. `None` means the user closed it.
+#[tauri::command]
+async fn choose_download_folder(app: AppHandle, window: tauri::WebviewWindow) -> Result<Option<settings::Settings>, AppError> {
+    let unusable = || AppError::new("io", "FetchUp can't save files in that folder. Choose another one.");
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut dialog = app.dialog().file().set_parent(&window).set_title("Choose where FetchUp saves downloads");
+        if let Some(current) = settings::download_dir(&app).filter(|d| d.is_dir()) {
+            dialog = dialog.set_directory(current);
+        }
+        let Some(picked) = dialog.blocking_pick_folder() else { return Ok(None) };
+        let dir = picked.into_path().map_err(|_| unusable())?;
+        if !settings::writable(&dir) {
+            return Err(unusable());
+        }
+        change_settings(&app, |s| s.download_dir = Some(dir)).map(Some)
+    })
+    .await
+    .map_err(|_| AppError::new("io", "Couldn't open the folder picker."))?
+}
+
+/// The window starts hidden and appears once the page has drawn, so there's no blank flash.
+fn show_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        if !window.is_visible().unwrap_or(false) {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }
+}
+
+#[tauri::command]
+fn ready(app: AppHandle) {
+    show_main(&app)
+}
+
 #[tauri::command]
 fn update_status(app: AppHandle) -> updater::Status {
     updater::status(&app)
@@ -192,12 +253,19 @@ fn update_outcome(app: AppHandle) -> Option<updater::Outcome> {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(updater::Updater::default())
         .manage(downloads::Downloads::default())
         .setup(|app| {
             updater::remove_old_portable();
             updater::remove_old_installers(app.handle());
             downloads::load(app.handle());
+            // Safety net: show the window even if the page never says it is ready.
+            let window_owner = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(3));
+                show_main(&window_owner);
+            });
             let handle = app.handle().clone();
             if settings::load(&handle).auto_check {
                 tauri::async_runtime::spawn(updater::check(handle.clone()));
@@ -219,7 +287,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             app_info, lookup, open_link, read_clipboard, copy_text, get_settings, save_settings,
             update_status, check_update, install_update, update_outcome,
-            download_start, download_list, download_action, download_clear_completed
+            download_start, download_list, download_action, download_clear_completed,
+            set_auto_paste, download_folder, reset_download_folder, choose_download_folder, ready
         ])
         .run(tauri::generate_context!())
         .expect("failed to start FetchUp");

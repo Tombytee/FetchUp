@@ -4,12 +4,13 @@
 //! worker writes to disk only while holding the lock with a matching generation, so a
 //! slow, outdated worker can never touch a file that a newer run owns.
 use crate::github::{self, AppError};
+use crate::settings;
 use reqwest::{header, Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -39,10 +40,18 @@ pub enum Action {
     None,
 }
 
-/// Large files are split between this many connections at most.
-const CONNECTIONS: u64 = 8;
-/// ...but never into pieces smaller than this.
-const MIN_PART: u64 = 4 << 20;
+/// Large files are fetched over this many connections at most.
+const CONNECTIONS: u64 = 16;
+/// A file is first cut into pieces no smaller than this.
+const MIN_PART: u64 = 2 << 20;
+/// A free connection only takes over work if at least this much is left for each side.
+const MIN_STEAL: u64 = 1 << 20;
+/// Network data is gathered in memory and written to disk in blocks of this size...
+const BUFFER: usize = 512 << 10;
+/// ...or this often on slow links, so progress keeps moving.
+const FLUSH_EVERY: Duration = Duration::from_millis(200);
+/// Tries without any progress before a connection gives up (about 12 s of patience).
+const ATTEMPTS: u32 = 6;
 
 /// One slice of a file: bytes `start..end`, of which `start..next` are on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -50,13 +59,35 @@ pub struct Part {
     start: u64,
     next: u64,
     end: u64,
+    /// A connection is working on it right now.
+    #[serde(skip)]
+    busy: bool,
 }
 
 fn split(size: u64) -> Vec<Part> {
     let count = (size / MIN_PART).clamp(1, CONNECTIONS);
     (0..count)
-        .map(|i| Part { start: size * i / count, next: size * i / count, end: size * (i + 1) / count })
+        .map(|i| Part { start: size * i / count, next: size * i / count, end: size * (i + 1) / count, busy: false })
         .collect()
+}
+
+/// Picks the next piece for a free connection: an idle one first, otherwise the back half
+/// of whichever running piece has the most left. So no connection sits waiting for the
+/// slowest one to finish.
+fn claim(parts: &mut Vec<Part>) -> Option<usize> {
+    if let Some(k) = parts.iter().position(|p| !p.busy && p.next < p.end) {
+        parts[k].busy = true;
+        return Some(k);
+    }
+    let k = (0..parts.len()).max_by_key(|&k| parts[k].end - parts[k].next)?;
+    let left = parts[k].end - parts[k].next;
+    if left < 2 * MIN_STEAL {
+        return None;
+    }
+    let middle = parts[k].next + left / 2;
+    let end = std::mem::replace(&mut parts[k].end, middle);
+    parts.push(Part { start: middle, next: middle, end, busy: true });
+    Some(parts.len() - 1)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,7 +161,7 @@ fn store(app: &AppHandle) -> Option<PathBuf> {
 /// Call with the list locked so saves can't overtake each other.
 fn save(app: &AppHandle, items: &[Item]) {
     if let (Some(file), Ok(text)) = (store(app), serde_json::to_string(items)) {
-        let _ = fs::write(file, text);
+        let _ = settings::write_atomic(&file, &text);
     }
 }
 
@@ -214,8 +245,8 @@ pub fn start(app: &AppHandle, url: String, name: String, size: u64, sha256: Opti
     if !url.starts_with("https://github.com/") {
         return Err(AppError::new("invalid", "Only GitHub release files can be downloaded."));
     }
-    let dir = app.path().download_dir().map_err(|_| fail("Couldn't find your Downloads folder."))?;
-    fs::create_dir_all(&dir).map_err(disk)?;
+    let dir = settings::download_dir(app).ok_or_else(|| fail("Couldn't find your Downloads folder."))?;
+    fs::create_dir_all(&dir).map_err(|_| fail("Your save folder isn't available. Choose another one in Settings."))?;
 
     let mut items = lock(app);
     if items.iter().any(|i| i.url == url && matches!(i.state, State::Downloading | State::Paused)) {
@@ -371,7 +402,14 @@ fn mark_downloaded(path: &Path, url: &str) {
 
 fn hash(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
-    io::copy(&mut File::open(path)?, &mut hasher)?;
+    let (mut file, mut block) = (File::open(path)?, vec![0; 1 << 20]);
+    loop {
+        let read = file.read(&mut block)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&block[..read]);
+    }
     Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
@@ -409,6 +447,16 @@ fn offline(_: reqwest::Error) -> AppError {
     AppError::new("network", "Connection lost. Retry to continue.")
 }
 
+fn lost() -> AppError {
+    AppError::new("network", "Connection lost. Retry to continue.")
+}
+
+/// Waits a little longer after each failed try: 0.5, 1, 2, then 4 seconds.
+async fn back_off(tries: u32) {
+    let wait = Duration::from_millis(500 << tries.saturating_sub(1).min(3));
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(wait)).await;
+}
+
 /// Asks for the rest of one part. `None` means the server ignores ranges.
 async fn request_part(client: &Client, url: &str, p: Part, size: u64) -> Result<Option<Response>, AppError> {
     let range = format!("bytes={}-{}", p.next, p.end - 1);
@@ -419,7 +467,10 @@ async fn request_part(client: &Client, url: &str, p: Part, size: u64) -> Result<
     let header = res.headers().get(header::CONTENT_RANGE).and_then(|v| v.to_str().ok()).unwrap_or("");
     let matches = range_start(header) == Some(p.next) && header.ends_with(&format!("/{size}"));
     if res.status() != StatusCode::PARTIAL_CONTENT || !matches {
-        return Err(AppError::new("server", format!("Download failed (HTTP {}).", res.status().as_u16())));
+        // "busy" means too many connections or a server having a moment.
+        let busy = matches!(res.status(), StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE);
+        let kind = if busy { "busy" } else { "server" };
+        return Err(AppError::new(kind, format!("Download failed (HTTP {}).", res.status().as_u16())));
     }
     Ok(Some(res))
 }
@@ -431,57 +482,145 @@ struct Job {
     generation: u64,
     client: Client,
     url: String,
+    /// Where GitHub redirected to, so later requests skip that extra round trip.
+    direct: Arc<Mutex<Option<String>>>,
+    /// How many connections are at work right now.
+    connections: Arc<AtomicUsize>,
     path: PathBuf,
     size: u64,
 }
 
 impl Job {
+    /// False once this run has been paused, cancelled or replaced.
+    fn alive(&self) -> bool {
+        if_current(&self.app, self.id, self.generation, |_, _| ()).is_some()
+    }
+
     fn part(&self, k: usize) -> Option<Part> {
         if_current(&self.app, self.id, self.generation, |i, _| i.parts.get(k).copied()).flatten()
     }
 
-    /// Writes one response into its slice. Returns early if paused or cancelled.
-    async fn receive(&self, k: usize, mut res: Response) -> Result<(), AppError> {
-        let Some(start) = self.part(k) else { return Ok(()) };
-        let mut file = OpenOptions::new().write(true).open(&self.path).map_err(disk)?;
-        file.seek(SeekFrom::Start(start.next)).map_err(disk)?;
-        while let Some(chunk) = res.chunk().await.map_err(offline)? {
-            let written = if_current(&self.app, self.id, self.generation, |i, _| {
-                let p = &mut i.parts[k];
-                let take = chunk.len().min((p.end - p.next) as usize);
-                file.write_all(&chunk[..take])?;
-                p.next += take as u64;
-                i.received += take as u64;
-                Ok::<_, io::Error>(p.next < p.end)
-            });
-            match written {
-                Some(Ok(true)) => {}
-                Some(Err(e)) => return Err(disk(e)),
-                _ => return Ok(()),
-            }
-        }
-        Ok(())
+    fn claim(&self) -> Option<usize> {
+        if_current(&self.app, self.id, self.generation, |i, _| claim(&mut i.parts)).flatten()
     }
 
-    /// Finishes one part, reconnecting after drops. Gives up after four tries without progress.
+    fn release(&self, k: usize) {
+        if_current(&self.app, self.id, self.generation, |i, _| i.parts[k].busy = false);
+    }
+
+    fn direct(&self) -> MutexGuard<'_, Option<String>> {
+        self.direct.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Asks the file server directly when we know it, falling back to the GitHub link
+    /// when that temporary address has expired.
+    async fn request(&self, p: Part) -> Result<Option<Response>, AppError> {
+        let known = self.direct().clone();
+        if let Some(url) = known {
+            match request_part(&self.client, &url, p, self.size).await {
+                Ok(Some(res)) => return Ok(Some(res)),
+                Err(e) if e.kind == "busy" => return Err(e), // the address is fine
+                _ => *self.direct() = None,
+            }
+        }
+        let res = request_part(&self.client, &self.url, p, self.size).await?;
+        if let Some(res) = res.as_ref().filter(|r| r.url().as_str() != self.url) {
+            *self.direct() = Some(res.url().to_string());
+        }
+        Ok(res)
+    }
+
+    /// Writes one response into its slice. Returns early if paused or cancelled.
+    async fn receive(&self, k: usize, mut res: Response) -> Result<(), AppError> {
+        let Some(part) = self.part(k) else { return Ok(()) };
+        let mut file = OpenOptions::new().write(true).open(&self.path).map_err(disk)?;
+        file.seek(SeekFrom::Start(part.next)).map_err(disk)?;
+        let (mut position, mut end) = (part.next, part.end);
+        let mut block = Vec::with_capacity(BUFFER + (64 << 10));
+        let mut flushed = Instant::now();
+        loop {
+            let (over, error) = match res.chunk().await {
+                Ok(Some(chunk)) => {
+                    block.extend_from_slice(&chunk);
+                    (false, None)
+                }
+                Ok(None) => (true, None),
+                Err(e) => (true, Some(offline(e))), // keep what did arrive
+            };
+            let due = over
+                || block.len() >= BUFFER
+                || flushed.elapsed() >= FLUSH_EVERY
+                || position + block.len() as u64 >= end;
+            if due {
+                let written = if_current(&self.app, self.id, self.generation, |i, _| {
+                    let p = &mut i.parts[k];
+                    // `end` may have moved: another connection can take over the tail.
+                    let take = block.len().min((p.end - p.next) as usize);
+                    file.write_all(&block[..take])?;
+                    p.next += take as u64;
+                    i.received += take as u64;
+                    Ok::<_, io::Error>((p.next, p.end))
+                });
+                match written {
+                    Some(Ok(now)) => (position, end) = now,
+                    Some(Err(e)) => return Err(disk(e)),
+                    None => return Ok(()),
+                }
+                if position >= end {
+                    return Ok(());
+                }
+                block.clear();
+                flushed = Instant::now();
+            }
+            if over {
+                return error.map_or(Ok(()), Err);
+            }
+        }
+    }
+
+    /// Finishes one part, reconnecting after drops.
     async fn fetch(&self, k: usize, mut first: Option<Response>) -> Result<(), AppError> {
         let mut tries = 0;
         loop {
             let Some(before) = self.part(k).filter(|p| p.next < p.end) else { return Ok(()) };
             let outcome = match first.take() {
                 Some(res) => self.receive(k, res).await,
-                None => match request_part(&self.client, &self.url, before, self.size).await {
+                None => match self.request(before).await {
                     Ok(Some(res)) => self.receive(k, res).await,
                     Ok(None) => Err(AppError::new("server", "The server stopped allowing partial downloads.")),
                     Err(e) => Err(e),
                 },
             };
-            let Some(after) = self.part(k).filter(|p| p.next < p.end) else { return outcome };
-            tries = if after.next > before.next { 0 } else { tries + 1 };
-            if tries >= 4 {
-                return Err(outcome.err().unwrap_or_else(|| AppError::new("network", "Connection lost. Retry to continue.")));
+            let Some(after) = self.part(k).filter(|p| p.next < p.end) else { return Ok(()) };
+            if let Err(e) = &outcome {
+                // A full or missing disk won't fix itself. A host that refuses extra
+                // connections is best answered by closing this one and leaving the rest.
+                if e.kind == "io" || (e.kind == "busy" && self.connections.load(Ordering::SeqCst) > 1) {
+                    return outcome;
+                }
             }
-            let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(Duration::from_millis(400 * tries))).await;
+            tries = if after.next > before.next { 0 } else { tries + 1 };
+            if tries >= ATTEMPTS {
+                return Err(outcome.err().unwrap_or_else(lost));
+            }
+            back_off(tries).await;
+        }
+    }
+
+    /// One connection's life: take a piece, finish it, take the next.
+    async fn work(&self, mut first: Option<(usize, Response)>) {
+        loop {
+            let (k, response) = match first.take() {
+                Some((k, response)) => (k, Some(response)),
+                None => match self.claim() {
+                    Some(k) => (k, None),
+                    None => return,
+                },
+            };
+            if self.fetch(k, response).await.is_err() {
+                self.release(k); // another connection picks it up
+                return;
+            }
         }
     }
 }
@@ -497,7 +636,8 @@ async fn report(job: &Job, busy: impl Fn() -> bool) {
         }
         let alive = if_current(&job.app, job.id, job.generation, |i, _| {
             if let Some(last) = last {
-                i.speed = (i.received.saturating_sub(last) as f64 / elapsed) as u64;
+                let now = (i.received.saturating_sub(last) as f64 / elapsed) as u64;
+                i.speed = if i.speed == 0 { now } else { (i.speed + now) / 2 };
             }
             last = Some(i.received);
         });
@@ -511,16 +651,17 @@ async fn report(job: &Job, busy: impl Fn() -> bool) {
     }
 }
 
-/// Downloads all parts at once. `false` means the server can't do it, so use one stream.
+/// Downloads many pieces at once. `false` means the server can't do it, so use one stream.
 async fn parallel(job: &Job) -> Result<bool, AppError> {
     let planned = if_current(&job.app, job.id, job.generation, |i, _| {
         if i.parts.is_empty() {
             i.parts = split(job.size);
             i.received = 0;
         }
-        i.parts.clone()
+        i.parts.iter_mut().for_each(|p| p.busy = false);
+        claim(&mut i.parts).map(|k| (k, i.parts[k], job.size - i.received))
     });
-    let Some(parts) = planned else { return Ok(true) };
+    let Some(Some((lead, part, left))) = planned else { return Ok(true) }; // stopped, or nothing left
     {
         let items = lock(&job.app);
         save(&job.app, &items); // positions are on record before the file is sized
@@ -529,41 +670,73 @@ async fn parallel(job: &Job) -> Result<bool, AppError> {
     file.set_len(job.size).map_err(disk)?;
     drop(file);
 
-    let pending: Vec<usize> = (0..parts.len()).filter(|&k| parts[k].next < parts[k].end).collect();
-    let Some(&lead) = pending.first() else { return Ok(true) };
     // The first answer tells us whether ranges work before opening more connections.
-    let Some(first) = request_part(&job.client, &job.url, parts[lead], job.size).await? else { return Ok(false) };
+    let mut tries = 0;
+    let first = loop {
+        match job.request(part).await {
+            Ok(answer) => break answer,
+            Err(e) => {
+                tries += 1;
+                if tries >= 3 {
+                    return Err(e);
+                }
+                back_off(tries).await;
+                if !job.alive() {
+                    return Ok(true);
+                }
+            }
+        }
+    };
+    let Some(first) = first else { return Ok(false) };
 
-    let running = Arc::new(AtomicUsize::new(pending.len()));
-    let mut first = Some(first);
-    let workers: Vec<_> = pending
-        .into_iter()
-        .map(|k| {
-            let (job, running, response) = (job.clone(), running.clone(), first.take());
-            let task = tauri::async_runtime::spawn(async move {
-                let result = job.fetch(k, response).await;
-                running.fetch_sub(1, Ordering::SeqCst);
-                result
-            });
-            (k, task)
+    let connections = (left / MIN_STEAL).clamp(1, CONNECTIONS) as usize;
+    job.connections.store(connections, Ordering::SeqCst);
+    let mut first = Some((lead, first));
+    let workers: Vec<_> = (0..connections)
+        .map(|_| {
+            let (job, start) = (job.clone(), first.take());
+            tauri::async_runtime::spawn(async move {
+                job.work(start).await;
+                job.connections.fetch_sub(1, Ordering::SeqCst);
+            })
         })
         .collect();
-    report(job, || running.load(Ordering::SeqCst) > 0).await;
-    let mut failed = Vec::new();
-    for (k, task) in workers {
-        if !matches!(task.await, Ok(Ok(()))) {
-            failed.push(k);
-        }
+    report(job, || job.connections.load(Ordering::SeqCst) > 0).await;
+    for worker in workers {
+        let _ = worker.await;
     }
-    // A host that limits connections gets the leftovers one at a time.
-    for k in failed {
+    // Whatever was given up on (say, a host that limits connections) is finished one at a time.
+    if_current(&job.app, job.id, job.generation, |i, _| i.parts.iter_mut().for_each(|p| p.busy = false));
+    while let Some(k) = job.claim() {
         job.fetch(k, None).await?;
     }
     Ok(true)
 }
 
-/// One connection, continuing from the partial file when the server allows it.
+/// One connection, reconnecting after drops.
 async fn single(job: &Job) -> Result<(), AppError> {
+    let (mut tries, mut best) = (0, 0);
+    loop {
+        match stream(job).await {
+            Err(e) if e.kind == "network" && job.alive() => {
+                let have = fs::metadata(&job.path).map(|m| m.len()).unwrap_or(0);
+                tries = if have > best { 0 } else { tries + 1 };
+                best = best.max(have);
+                if tries >= ATTEMPTS {
+                    return Err(e);
+                }
+                back_off(tries.max(1)).await;
+                if !job.alive() {
+                    return Ok(());
+                }
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Streams the file, continuing from the partial file when the server allows it.
+async fn stream(job: &Job) -> Result<(), AppError> {
     let have = fs::metadata(&job.path).map(|m| m.len()).unwrap_or(0);
     if job.size > 0 && have == job.size {
         return Ok(());
@@ -587,27 +760,45 @@ async fn single(job: &Job) -> Result<(), AppError> {
     let Some(file) = opened else { return Ok(()) };
     let mut file = file.map_err(disk)?;
 
-    let (mut tick, mut bytes) = (Instant::now(), 0u64);
-    while let Some(chunk) = res.chunk().await.map_err(offline)? {
-        let elapsed = tick.elapsed().as_secs_f64();
-        let due = elapsed >= 0.25;
-        bytes += chunk.len() as u64;
-        let written = if_current(&job.app, job.id, job.generation, |i, _| {
-            file.write_all(&chunk)?;
-            i.received += chunk.len() as u64;
-            if due {
-                i.speed = (bytes as f64 / elapsed) as u64;
+    let mut block = Vec::with_capacity(BUFFER + (64 << 10));
+    let (mut flushed, mut shown, mut bytes) = (Instant::now(), Instant::now(), 0u64);
+    loop {
+        let (over, error) = match res.chunk().await {
+            Ok(Some(chunk)) => {
+                block.extend_from_slice(&chunk);
+                bytes += chunk.len() as u64;
+                (false, None)
             }
-            Ok::<_, io::Error>(())
-        });
-        let Some(written) = written else { return Ok(()) };
-        written.map_err(disk)?;
-        if due {
-            (tick, bytes) = (Instant::now(), 0);
-            emit(&job.app, &lock(&job.app));
+            Ok(None) => (true, None),
+            Err(e) => (true, Some(offline(e))),
+        };
+        if over || block.len() >= BUFFER || flushed.elapsed() >= FLUSH_EVERY {
+            let elapsed = shown.elapsed().as_secs_f64();
+            let due = elapsed >= 0.25;
+            let written = if_current(&job.app, job.id, job.generation, |i, _| {
+                file.write_all(&block)?;
+                i.received += block.len() as u64;
+                if due {
+                    i.speed = (bytes as f64 / elapsed) as u64;
+                }
+                Ok::<_, io::Error>(i.received)
+            });
+            let Some(written) = written else { return Ok(()) };
+            let received = written.map_err(disk)?;
+            block.clear();
+            flushed = Instant::now();
+            if due {
+                (shown, bytes) = (Instant::now(), 0);
+                emit(&job.app, &lock(&job.app));
+            }
+            if over && error.is_none() && job.size > 0 && received < job.size {
+                return Err(lost()); // the server hung up early
+            }
+        }
+        if over {
+            return error.map_or(Ok(()), Err);
         }
     }
-    Ok(())
 }
 
 async fn transfer(app: &AppHandle, id: u64, generation: u64) -> Result<(), AppError> {
@@ -618,7 +809,10 @@ async fn transfer(app: &AppHandle, id: u64, generation: u64) -> Result<(), AppEr
         return Ok(());
     };
     let client = github::download_client(&app.package_info().version.to_string())?;
-    let job = Job { app: app.clone(), id, generation, client, url, path: part.clone(), size };
+    if let Some(dir) = part.parent() {
+        let _ = fs::create_dir_all(dir); // the save folder may have been deleted while paused
+    }
+    let job = Job { app: app.clone(), id, generation, client, url, direct: Arc::default(), connections: Arc::default(), path: part.clone(), size };
 
     let fresh = fs::metadata(&part).map(|m| m.len()).unwrap_or(0) == 0;
     if resumable || (fresh && size >= 2 * MIN_PART) {
@@ -733,6 +927,33 @@ mod tests {
             assert_eq!((parts[0].start, parts.last().unwrap().end), (0, size));
             assert!(parts.windows(2).all(|w| w[0].end == w[1].start));
         }
+    }
+
+    #[test]
+    fn a_free_connection_takes_half_of_the_biggest_piece() {
+        let size = 64 << 20;
+        let mut parts = split(size);
+        for _ in 0..CONNECTIONS {
+            claim(&mut parts).unwrap(); // every piece gets its own connection first
+        }
+        assert_eq!(parts.len() as u64, CONNECTIONS);
+        parts[3].next = parts[3].end; // one finishes early...
+        parts[5].next += 1 << 20; // ...while another is a little ahead of the rest
+        let k = claim(&mut parts).unwrap(); // ...so it takes over part of someone else's
+        assert_eq!(k as u64, CONNECTIONS);
+        let mut covered: Vec<Part> = parts.clone();
+        covered.sort_by_key(|p| p.start);
+        assert_eq!((covered[0].start, covered.last().unwrap().end), (0, size));
+        assert!(covered.windows(2).all(|w| w[0].end == w[1].start));
+        assert!(parts.iter().all(|p| p.next <= p.end));
+    }
+
+    #[test]
+    fn tiny_leftovers_are_not_split_and_released_pieces_are_reused() {
+        let mut parts = vec![Part { start: 0, next: 0, end: 2 * MIN_STEAL - 1, busy: true }];
+        assert_eq!(claim(&mut parts), None);
+        parts[0].busy = false;
+        assert_eq!(claim(&mut parts), Some(0));
     }
 
     #[test]

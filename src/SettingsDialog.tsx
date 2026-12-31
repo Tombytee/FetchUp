@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api, type ApiError, type Settings } from "./api";
 import type { Theme } from "./useTheme";
 import type { Updater } from "./useUpdater";
 
@@ -16,6 +17,24 @@ interface Props {
 export default function SettingsDialog({ open, onClose, theme, setTheme, updater }: Props) {
   const ref = useRef<HTMLDialogElement>(null);
   const { settings, status, busy } = updater;
+  const [folder, setFolder] = useState("");
+  const [picking, setPicking] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setProblem(null);
+    api.downloadFolder().then(setFolder).catch(() => {});
+  }, [open, settings?.download_dir]);
+
+  const change = (job: Promise<Settings | null>) => {
+    setProblem(null);
+    return job.then((s) => s && updater.apply(s), (e: ApiError) => setProblem(e.message));
+  };
+  const chooseFolder = () => {
+    setPicking(true);
+    change(api.chooseDownloadFolder()).finally(() => setPicking(false));
+  };
 
   useEffect(() => {
     const d = ref.current!;
@@ -51,6 +70,27 @@ export default function SettingsDialog({ open, onClose, theme, setTheme, updater
 
         {settings && (
           <>
+            <label className="setting">
+              <div>
+                <span>Auto-paste copied link</span>
+                <small>Fills in a copied GitHub link when FetchUp opens</small>
+              </div>
+              <input type="checkbox" className="toggle" checked={settings.auto_paste}
+                onChange={(e) => change(api.setAutoPaste(e.target.checked))} />
+            </label>
+            <div className="setting">
+              <div className="folder">
+                <span>Save downloads to</span>
+                <small title={folder}>{folder}</small>
+              </div>
+              <div className="folder-actions">
+                {settings.download_dir && (
+                  <button className="link" onClick={() => change(api.resetDownloadFolder())}>Use default</button>
+                )}
+                <button className="btn ghost" onClick={chooseFolder} disabled={picking}>Change…</button>
+              </div>
+            </div>
+            {problem && <div className="setting error-text" role="alert">{problem}</div>}
             <label className="setting">
               <span>Check on startup</span>
               <input type="checkbox" className="toggle" checked={settings.auto_check}

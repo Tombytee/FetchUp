@@ -22,7 +22,7 @@ A fast desktop app built with **Rust** and **Tauri 2**. Paste a repository, get 
 
 <br>
 
-**[Download for Windows](https://github.com/Tombytee/FetchUp/releases/latest)**
+**[Download for Windows](https://github.com/Tombytee/FetchUp/releases/latest)** &nbsp;·&nbsp; [Feedback](#bug-reports-and-feedback) &nbsp;·&nbsp; [Developer](#about-the-developer)
 
 <br>
 
@@ -49,7 +49,7 @@ Detects x64, x86 and ARM64, then ranks the files that suit your PC.
 <td width="50%" valign="top">
 
 **Built-in download manager**<br>
-Live speed and progress, with pause, resume, retry and cancel.
+Up to 16 parallel connections, where a free one takes over work from a slower one. Pause, resume, retry and cancel.
 
 </td>
 </tr>
@@ -81,6 +81,20 @@ Works with public repositories without an account or access token.
 
 </td>
 </tr>
+<tr>
+<td width="50%" valign="top">
+
+**Built-in feedback**<br>
+Write a bug report or idea in the app and finish it on GitHub.
+
+</td>
+<td width="50%" valign="top">
+
+**Quick reuse**<br>
+A copied GitHub link is filled in at launch, plus recent repositories, download links and SHA-256 hashes.
+
+</td>
+</tr>
 </table>
 
 ## Get started
@@ -108,7 +122,20 @@ https://github.com/Tombytee/FetchUp
 
 ### 3. Download
 
-Select **Download** and follow the progress in the **Downloads** tab. Files are saved to your Windows Downloads folder.
+Select **Download** and follow the progress in the **Downloads** tab. Files are saved to `Downloads\FetchUp`, or to any folder you choose in **Settings**.
+
+## Bug reports and feedback
+
+Open the **About** tab and select **Report a bug**.
+
+1. Choose **Bug report**, **Feature request** or **Feedback**.
+2. Add a title and a description. Bug reports can include steps to reproduce.
+3. Select **Open on GitHub**, review the pre-filled issue and submit it.
+
+The app version, Windows version and CPU type can be added to the report, or left out with one switch. Long reports are copied to the clipboard so you can paste them into the issue.
+
+> [!IMPORTANT]
+> Issues are public and need a GitHub account. Do not include passwords or personal details.
 
 ## Built with Rust
 
@@ -129,6 +156,7 @@ Release builds use link-time optimisation and stripped symbols to keep the execu
 - A file that fails its SHA-256 check is deleted.
 - Downloads are marked as coming from the internet, so Windows security checks still apply.
 - Scripts are never launched from the app.
+- The clipboard is read once at launch to find a GitHub link. Turn this off in **Settings**.
 
 FetchUp does not scan files or judge whether they are safe. Run software only from authors you trust.
 
@@ -174,11 +202,29 @@ npm run tauri dev      # development
 npm run tauri build    # release build
 ```
 
+## About the developer
+
+<div align="center">
+
+<img src="https://i.ibb.co/yFD8pngv/file-00000000391c9211bd74f3bd3926f144.png" width="120" alt="Subham Kumar Prusty">
+
+### Subham Kumar Prusty (Tombytee) 🇮🇳
+
+Independent AI-Assisted Developer
+
+[![GitHub](https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/Tombytee)
+[![Instagram](https://img.shields.io/badge/Instagram-E4405F?style=flat-square&logo=instagram&logoColor=white)](https://www.instagram.com/im.xubhh/)
+[![Threads](https://img.shields.io/badge/Threads-000000?style=flat-square&logo=threads&logoColor=white)](https://www.threads.com/@tombytee)
+[![X](https://img.shields.io/badge/X-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/Tombytee)
+[![YouTube](https://img.shields.io/badge/YouTube-FF0000?style=flat-square&logo=youtube&logoColor=white)](https://youtube.com/@tom-bytee?si=EruP5ilb7CCxVFnC)
+
+</div>
+
 ---
 
 <div align="center">
 
-[Releases](https://github.com/Tombytee/FetchUp/releases) &nbsp;·&nbsp; [Report a bug](https://github.com/Tombytee/FetchUp/issues) &nbsp;·&nbsp; [Request a feature](https://github.com/Tombytee/FetchUp/issues/new)
+[Releases](https://github.com/Tombytee/FetchUp/releases) &nbsp;·&nbsp; [Issues](https://github.com/Tombytee/FetchUp/issues) &nbsp;·&nbsp; [New issue](https://github.com/Tombytee/FetchUp/issues/new)
 
 <sub>Made with Rust for Windows</sub>
 

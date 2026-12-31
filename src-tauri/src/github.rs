@@ -1,7 +1,10 @@
 //! GitHub access: URL parsing, release fetching and friendly, typed errors.
 use reqwest::{header, Client, Response, StatusCode};
 use serde::{Deserialize, Serialize};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::{
+    sync::OnceLock,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 
 #[derive(Debug, Serialize)]
 pub struct AppError {
@@ -37,13 +40,26 @@ pub struct Release {
     pub assets: Vec<Asset>,
 }
 
+/// One shared client per purpose, so connections (and their TLS handshakes) are reused.
 pub fn client(version: &str) -> Result<Client, AppError> {
-    finish(builder(version))
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    shared(&CLIENT, || builder(version))
 }
 
 /// For file downloads: HTTP/1.1, so every parallel part really gets its own connection.
 pub fn download_client(version: &str) -> Result<Client, AppError> {
-    finish(builder(version).http1_only())
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    shared(&CLIENT, || builder(version).http1_only())
+}
+
+fn shared(cell: &OnceLock<Client>, make: impl FnOnce() -> reqwest::ClientBuilder) -> Result<Client, AppError> {
+    match cell.get() {
+        Some(client) => Ok(client.clone()),
+        None => {
+            let client = finish(make())?;
+            Ok(cell.get_or_init(|| client).clone())
+        }
+    }
 }
 
 fn builder(version: &str) -> reqwest::ClientBuilder {
@@ -109,13 +125,19 @@ fn network(e: reqwest::Error) -> AppError {
 }
 
 async fn get(client: &Client, url: &str) -> Result<Response, AppError> {
-    let res = client
-        .get(url)
-        .header(header::ACCEPT, "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .send()
-        .await
-        .map_err(network)?;
+    let send = || {
+        client
+            .get(url)
+            .header(header::ACCEPT, "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .send()
+    };
+    // A reused connection can have gone stale, or the network blinked: try once more.
+    let res = match send().await {
+        Ok(res) => res,
+        Err(e) if !e.is_timeout() => send().await.map_err(network)?,
+        Err(e) => return Err(network(e)),
+    };
     let status = res.status();
     if status.is_success() {
         return Ok(res);

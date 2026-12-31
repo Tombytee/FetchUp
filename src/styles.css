@@ -141,6 +141,9 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 .setting:last-child { border-bottom: 0; }
 .setting h2 { font-size: 16px; }
 .setting small { display: block; }
+.setting > div:first-child { min-width: 0; }
+.folder small { overflow-wrap: anywhere; user-select: text; }
+.folder-actions { display: flex; align-items: center; gap: 10px; flex: none; }
 .error-text { color: var(--error); }
 select { background: var(--raised); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
 .segmented { display: flex; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 6px; }
@@ -206,3 +209,4 @@ select { background: var(--raised); border: 1px solid var(--line); border-radius
 .feedback .check { align-self: flex-start; color: var(--muted); }
 .env { user-select: text; }
 .feedback p:empty { display: none; }
+.saved-to { overflow-wrap: anywhere; }

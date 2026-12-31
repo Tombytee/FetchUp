@@ -22,6 +22,8 @@ export function useUpdater() {
   return {
     status,
     settings,
+    /** For settings saved outside the updater, so every view stays in step. */
+    apply: setSettings,
     error,
     installing,
     busy: status?.state === "checking" || status?.state === "downloading",

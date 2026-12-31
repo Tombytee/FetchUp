@@ -18,7 +18,10 @@ export interface UpdateStatus {
   version: string | null; percent: number; message: string | null;
 }
 
-export interface Settings { auto_check: boolean; interval_hours: number; last_checked: number | null }
+export interface Settings {
+  auto_check: boolean; interval_hours: number; last_checked: number | null;
+  auto_paste: boolean; download_dir: string | null;
+}
 
 export interface Download {
   id: number; name: string; url: string; size: number; received: number; speed: number;
@@ -36,6 +39,11 @@ export const api = {
   readClipboard: () => invoke<string>("read_clipboard"),
   copyText: (text: string) => invoke<void>("copy_text", { text }),
   getSettings: () => invoke<Settings>("get_settings"),
+  setAutoPaste: (on: boolean) => invoke<Settings>("set_auto_paste", { on }),
+  downloadFolder: () => invoke<string>("download_folder"),
+  chooseDownloadFolder: () => invoke<Settings | null>("choose_download_folder"),
+  resetDownloadFolder: () => invoke<Settings>("reset_download_folder"),
+  ready: () => invoke<void>("ready"),
   saveSettings: (autoCheck: boolean, intervalHours: number) =>
     invoke<Settings>("save_settings", { autoCheck, intervalHours }),
   appInfo: () => invoke<[string, SystemInfo]>("app_info"),

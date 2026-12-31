@@ -16,6 +16,7 @@ import DownloadsView from "./DownloadsView";
 import AboutView from "./AboutView";
 import { useDownloads } from "./useDownloads";
 import { useSnow } from "./useSnow";
+import { repoLink } from "./repoLink";
 
 type View = "fetch" | "downloads" | "about";
 
@@ -39,6 +40,7 @@ export default function App() {
   const scroller = useRef<HTMLDivElement>(null);
   const scrolled = useRef<Partial<Record<View, number>>>({});
   const [cracks, setCracks] = useState(0);
+  const [pasted, setPasted] = useState(""); // the link filled in from the clipboard at launch
   const active = downloads.items.filter((d) => d.state === "downloading").length;
   const go = (next: View) => {
     scrolled.current[view] = scroller.current?.scrollTop ?? 0;
@@ -50,6 +52,21 @@ export default function App() {
   useLayoutEffect(() => { scroller.current!.scrollTop = scrolled.current[view] ?? 0; }, [view]);
 
   useEffect(() => { api.appInfo().then(setInfo); }, []);
+
+  useEffect(() => {
+    api.ready().catch(() => {}); // the page has drawn: show the window
+    api.getSettings()
+      .then((s) => (s.auto_paste ? api.readClipboard() : ""))
+      .then((text) => {
+        const link = repoLink(text);
+        if (!link || field.current?.value) return; // never overwrite what's being typed
+        setInput(link);
+        setPasted(link);
+      })
+      .catch(() => {}); // an empty or non-text clipboard is normal
+  }, []);
+  // Selected, so typing something else simply replaces it.
+  useEffect(() => { if (pasted) field.current?.select(); }, [pasted]);
 
   const search = async (query: string, pre: boolean) => {
     if (!query.trim()) return;
@@ -202,7 +219,7 @@ export default function App() {
               <input type="checkbox" className="toggle" checked={prereleases} onChange={(e) => togglePrereleases(e.target.checked)} />
               Include pre-releases
             </label>
-            <span className="hint">Press Enter to fetch</span>
+            <span className="hint">{pasted && input === pasted ? "Copied link pasted · " : ""}Press Enter to fetch</span>
           </div>
 
           <main aria-live="polite">

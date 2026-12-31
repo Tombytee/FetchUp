@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import type { Download } from "./api";
+import { useEffect, useState } from "react";
+import { api, type Download } from "./api";
 import type { Downloads } from "./useDownloads";
 
 const bytes = (n: number) =>
@@ -69,14 +69,16 @@ interface Props { downloads: Downloads; onOpenLink: (url: string) => void; linkE
 
 export default function DownloadsView({ downloads, onOpenLink, linkError }: Props) {
   const { items, error, refresh } = downloads;
+  const [folder, setFolder] = useState("");
   useEffect(() => { refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { api.downloadFolder().then(setFolder).catch(() => {}); }, []);
 
   return (
     <div className="page">
       <div className="page-head">
         <div className="hero">
           <h1>Downloads</h1>
-          <p>Saved to your Downloads folder.</p>
+          <p className="saved-to">New files are saved to {folder || "your Downloads folder"}</p>
         </div>
         <button className="btn ghost" disabled={!items.some((d) => d.state === "completed")} onClick={downloads.clearCompleted}>
           Clear completed
