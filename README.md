@@ -111,6 +111,16 @@ Download one file from the [latest release](https://github.com/Tombytee/FetchUp/
 > [!NOTE]
 > FetchUp is not code-signed, so Windows may show "Windows protected your PC". Select **More info**, then **Run anyway**.
 
+#### Or install from the terminal
+
+Open **PowerShell** and run:
+
+```powershell
+irm https://raw.githubusercontent.com/Tombytee/FetchUp/main/install.ps1 | iex
+```
+
+The [script](install.ps1) downloads the latest installer, checks its SHA-256 and installs FetchUp for the current user, without administrator rights. This route usually skips the SmartScreen prompt, so read the script first if you want to know what it runs.
+
 ### 2. Fetch
 
 Enter a repository in either form and press **Enter**:
